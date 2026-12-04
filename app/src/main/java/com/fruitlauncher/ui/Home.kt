@@ -1,0 +1,496 @@
+package com.fruitlauncher.ui
+
+import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
+import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.PagerState
+import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.text.BasicText
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.State
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.BlurEffect
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.TileMode
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onPlaced
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.util.lerp
+import com.fruitlauncher.data.AppItem
+import com.fruitlauncher.data.Appearance
+import com.fruitlauncher.data.FolderItem
+import com.fruitlauncher.data.GRID_ROWS
+import com.fruitlauncher.data.PageModel
+import com.fruitlauncher.data.WidgetItem
+import com.fruitlauncher.data.flowLayout
+import com.fruitlauncher.data.span
+import com.fruitlauncher.glass.Capsule
+import com.fruitlauncher.glass.GlassKind
+import com.fruitlauncher.glass.LocalGlass
+import com.fruitlauncher.glass.glass
+import kotlinx.coroutines.delay
+import kotlin.math.max
+import kotlin.math.roundToInt
+
+@Composable
+fun LauncherRoot(l: Launcher) {
+    val dark = when (l.settings.appearance) {
+        Appearance.System -> isSystemInDarkTheme()
+        Appearance.Light -> false
+        Appearance.Dark -> true
+    }
+    val iconStyle = com.fruitlauncher.data.IconFactory.Style(
+        l.settings.iconStyle,
+        android.graphics.Color.HSVToColor(floatArrayOf(l.settings.tintHue, l.settings.tintSat, 1f)),
+        dark,
+    )
+    // read in composition (not inside SideEffect) so changes are tracked and pushed to the glass
+    val glassTint = l.settings.glassTint
+    val reduce = l.settings.reduceTransparency
+    SideEffect {
+        l.repo.setStyle(iconStyle)
+        l.glass.dark = dark
+        l.glass.tintLevel = glassTint
+        l.glass.reduceTransparency = reduce
+    }
+    CompositionLocalProvider(LocalLauncher provides l, LocalGlass provides l.glass, LocalDark provides dark) {
+        BoxWithConstraints(Modifier.fillMaxSize().rootDragTracking(l)) {
+            val m = rememberMetrics(l, maxWidth, maxHeight)
+            SideEffect { l.metrics = m }
+
+            WallpaperGate(l) { return@BoxWithConstraints }
+            val pageCount = l.todayOffset + l.visiblePages.size + 1
+            val pager = rememberPagerState(initialPage = l.todayOffset) { pageCount }
+            val uiScope = rememberCoroutineScope()
+            SideEffect { l.pager = pager; l.uiScope = uiScope }
+
+            val blur = animateFloatAsState(if (l.blurHome) 1f else 0f, tween(260), label = "blur")
+            LaunchedEffect(pager) {
+                snapshotFlow { max(blur.value, offHome(l, pager, l.todayOffset + l.visiblePages.size + 1)) }
+                    .collect { l.glass.backdropBlur = it }
+            }
+            val jiggle = if (l.editMode) {
+                val t = rememberInfiniteTransition(label = "jiggle")
+                t.animateFloat(0f, 1f, infiniteRepeatable(tween(260, easing = LinearEasing), RepeatMode.Restart), label = "j")
+            } else null
+
+            BackHandler(enabled = l.overlayActive || l.editMode) { l.onBack() }
+
+            WallpaperLayer(l, pager, blur)
+
+            val density = LocalDensity.current
+            CompositionLocalProvider(LocalJiggle provides jiggle) {
+                Box(
+                    Modifier
+                        .fillMaxSize()
+                        .graphicsLayer {
+                            val b = blur.value
+                            if (b > 0.01f) {
+                                val r = with(density) { 22.dp.toPx() } * b
+                                renderEffect = BlurEffect(r, r, TileMode.Decal)
+                                val s = 1f - 0.05f * b
+                                scaleX = s; scaleY = s
+                            } else {
+                                renderEffect = null
+                                scaleX = 1f; scaleY = 1f
+                            }
+                        },
+                ) {
+                    HomePager(l, m, pager, pageCount)
+                    BottomBar(l, m, pager, pageCount)
+                    EditTopBar(l, m)
+                }
+            }
+
+            Overlays(l, m)
+            DragLayer(l, m)
+        }
+    }
+}
+
+@Composable
+private fun rememberMetrics(l: Launcher, w: Dp, h: Dp): GridMetrics {
+    val top = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
+    val nav = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+    val large = l.settings.largeIcons
+    return remember(w, h, top, nav, large) {
+        val base = (w * 0.153f).coerceIn(50.dp, 76.dp)
+        val icon = if (large) base * 1.12f else base
+        val outer = w * 0.066f
+        val pitch = (w - outer * 2 - base) / 3
+        val hPad = outer - (pitch - base) / 2
+        val dockH = base + base * 0.54f
+        val dockBottom = if (nav > 32.dp) nav + 4.dp else max(8f, nav.value * 0.4f).dp
+        val pillArea = 46.dp
+        val gridTop = top + 14.dp
+        val gridH = h - dockBottom - dockH - pillArea - gridTop
+        GridMetrics(
+            screenW = w, screenH = h, hPad = hPad, colW = pitch, rowH = gridH / GRID_ROWS, icon = icon,
+            gridTop = gridTop, gridH = gridH, dockH = dockH, dockMargin = w * 0.035f, dockBottom = dockBottom,
+            pillCenterFromBottom = dockBottom + dockH + pillArea / 2, showLabels = !large, topInset = top,
+        )
+    }
+}
+
+/** 0 on home pages, 1 on Today view / App Library (used for blur and dock fade). */
+fun offHome(l: Launcher, p: PagerState, count: Int): Float {
+    val pos = p.currentPage + p.currentPageOffsetFraction
+    var f = 0f
+    if (l.todayOffset == 1) f = (1f - pos).coerceIn(0f, 1f)
+    f = max(f, (pos - (count - 2)).coerceIn(0f, 1f))
+    return f
+}
+
+@Composable
+private fun WallpaperLayer(l: Launcher, pager: PagerState, blur: State<Float>) {
+    val wp = l.glass.wallpaper
+    val dim = LocalDark.current && l.settings.dimWallpaperInDark
+    val count = l.todayOffset + l.visiblePages.size + 1
+    Canvas(Modifier.fillMaxSize()) {
+        if (wp == null) { drawRect(Color(0xFF1C1C1E)); return@Canvas }
+        val dst = IntSize(size.width.roundToInt(), size.height.roundToInt())
+        drawImage(wp.sharp, dstSize = dst)
+        val f = max(offHome(l, pager, count), blur.value)
+        if (f > 0.005f) {
+            drawImage(wp.blurred, dstSize = dst, alpha = f)
+            drawRect(Color.Black.copy(alpha = 0.10f * f))
+        }
+        if (dim) drawRect(Color.Black.copy(alpha = 0.2f))
+    }
+}
+
+@Composable
+private fun HomePager(l: Launcher, m: GridMetrics, pager: PagerState, count: Int) {
+    val density = LocalDensity.current
+    var dragAcc by remember { mutableStateOf(0f) }
+    HorizontalPager(
+        state = pager,
+        modifier = Modifier
+            .fillMaxSize()
+            .pointerInput(Unit) {
+                detectVerticalDragGestures(
+                    onDragStart = { dragAcc = 0f },
+                    onVerticalDrag = { _, dy -> dragAcc += dy },
+                    onDragEnd = {
+                        val onHome = l.pageAt(pager.currentPage) != null
+                        if (onHome && !l.editMode && dragAcc > with(density) { 50.dp.toPx() }) {
+                            if (l.settings.swipeDownNotifications) l.activity.expandNotifications() else l.spotlightOpen = true
+                        }
+                    },
+                )
+            },
+        beyondViewportPageCount = 1,
+        key = { idx ->
+            when {
+                l.todayOffset == 1 && idx == 0 -> "today"
+                idx == count - 1 -> "library"
+                else -> l.pageAt(idx)?.id ?: "p$idx"
+            }
+        },
+    ) { idx ->
+        when {
+            l.todayOffset == 1 && idx == 0 -> TodayPage(l, m)
+            idx == count - 1 -> AppLibraryPage(l, m)
+            else -> l.pageAt(idx)?.let { HomePage(l, it, m) }
+        }
+    }
+}
+
+@Composable
+private fun HomePage(l: Launcher, page: PageModel, m: GridMetrics) {
+    Box(
+        Modifier
+            .fillMaxSize()
+            .pointerInput(Unit) {
+                detectTapGestures(
+                    onTap = { if (l.editMode) l.exitEdit() },
+                    onLongPress = { if (!l.editMode) { l.activity.haptic(); l.enterEdit() } },
+                )
+            },
+    ) {
+        PageGrid(l, page, m, Modifier.padding(top = m.gridTop))
+    }
+}
+
+@Composable
+fun PageGrid(l: Launcher, page: PageModel, m: GridMetrics, modifier: Modifier = Modifier, register: Boolean = true) {
+    val density = LocalDensity.current
+    val placement = flowLayout(page.items, rows = page.rows)
+    val rowsShown = if (page.rows == GRID_ROWS) GRID_ROWS else {
+        val used = page.items.indices.maxOfOrNull { i -> placement[i]?.let { it.y + page.items[i].span().second } ?: 0 } ?: 0
+        (used + if (l.editMode) 2 else 0).coerceAtLeast(2)
+    }
+    if (register) {
+        DisposableEffect(page.id) { onDispose { l.drag.pageGrids.remove(page.id) } }
+    }
+    Box(
+        modifier
+            .fillMaxWidth()
+            .height(m.rowH * rowsShown)
+            .then(if (register) Modifier.onPlaced { l.drag.pageGrids[page.id] = it } else Modifier),
+    ) {
+        page.items.forEachIndexed { i, item ->
+            val cell = placement.getOrNull(i) ?: return@forEachIndexed
+            key(item.id) {
+                val o = m.cellOffset(cell)
+                val extra = if (item is WidgetItem) m.widgetInset() else null
+                val tx = with(density) { (o.x + (extra?.x ?: 0.dp)).toPx() }
+                val ty = with(density) { (o.y + (extra?.y ?: 0.dp)).toPx() }
+                val ax by animateFloatAsState(tx, spring(0.85f, 420f), label = "x")
+                val ay by animateFloatAsState(ty, spring(0.85f, 420f), label = "y")
+                val mod = Modifier.offset { IntOffset(ax.roundToInt(), ay.roundToInt()) }
+                when (item) {
+                    is WidgetItem -> WidgetCell(item, m, mod)
+                    is AppItem, is FolderItem -> ItemCell(item, m, inDock = false, modifier = mod.width(m.colW))
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun BottomBar(l: Launcher, m: GridMetrics, pager: PagerState, count: Int) {
+    val density = LocalDensity.current
+    Box(
+        Modifier
+            .fillMaxSize()
+            .graphicsLayer {
+                val f = offHome(l, pager, count)
+                alpha = 1f - f
+                translationY = f * with(density) { 40.dp.toPx() }
+            },
+    ) {
+        PillOrDots(
+            l, pager,
+            Modifier
+                .align(Alignment.BottomCenter)
+                .padding(bottom = m.pillCenterFromBottom - 15.dp),
+        )
+        Dock(
+            l, m,
+            Modifier
+                .align(Alignment.BottomCenter)
+                .padding(start = m.dockMargin, end = m.dockMargin, bottom = m.dockBottom),
+        )
+    }
+}
+
+@Composable
+private fun PillOrDots(l: Launcher, pager: PagerState, modifier: Modifier) {
+    var lingering by remember { mutableStateOf(false) }
+    val scrolling = pager.isScrollInProgress
+    LaunchedEffect(scrolling) {
+        if (scrolling) lingering = true else { delay(900); lingering = false }
+    }
+    val dots = l.editMode || lingering || scrolling || !l.settings.showSearchButton
+    val wp = l.glass.wallpaper
+    val ink = if (!LocalDark.current && (wp?.luminance ?: 0f) > 0.72f) Color(0xFF1C1C1E) else Color.White
+    val glassBg = l.settings.showSearchButton || l.editMode
+    Box(
+        modifier
+            .height(30.dp)
+            .then(if (glassBg) Modifier.glass(Capsule) else Modifier)
+            .animateContentSize(spring(0.8f, 600f))
+            .tapOnly {
+                if (dots) { if (l.editMode) l.sheet = Sheet.EditPages } else l.spotlightOpen = true
+            }
+            .padding(horizontal = 13.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        if (dots) {
+            val n = l.visiblePages.size
+            val pos = pager.currentPage + pager.currentPageOffsetFraction - l.todayOffset
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                for (i in 0 until n) {
+                    val a = (1f - kotlin.math.abs(pos - i)).coerceIn(0f, 1f)
+                    Box(Modifier.size(7.dp).background(ink.copy(alpha = 0.35f + 0.65f * a), CircleShape))
+                }
+            }
+        } else {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Glyph(G.Search, ink, 14.dp, stroke = 2.4f)
+                Spacer(Modifier.width(5.dp))
+                BasicText("Search", style = Ios.callout.copy(color = ink, fontSize = 14.sp, fontWeight = androidx.compose.ui.text.font.FontWeight.Medium))
+            }
+        }
+    }
+}
+
+@Composable
+private fun Dock(l: Launcher, m: GridMetrics, modifier: Modifier) {
+    val density = LocalDensity.current
+    BoxWithConstraints(
+        modifier
+            .fillMaxWidth()
+            .height(m.dockH)
+            .onPlaced { l.drag.dockCoords = it }
+            .glass(m.dockRadius),
+    ) {
+        val items = l.store.dock
+        val n = items.size.coerceAtLeast(1)
+        val slot = maxWidth / n
+        items.forEachIndexed { i, item ->
+            key(item.id) {
+                val tx = with(density) { (slot * i + (slot - m.icon) / 2).toPx() }
+                val ax by animateFloatAsState(tx, spring(0.85f, 420f), label = "dx")
+                val y = (m.dockH - m.icon) / 2
+                ItemCell(item, m, inDock = true, modifier = Modifier.offset { IntOffset(ax.roundToInt(), with(density) { y.roundToPx() }) })
+            }
+        }
+    }
+}
+
+@Composable
+private fun EditTopBar(l: Launcher, m: GridMetrics) {
+    AnimatedVisibility(l.editMode, enter = fadeIn(), exit = fadeOut()) {
+        Box(Modifier.fillMaxWidth().padding(top = m.topInset + 2.dp, start = 16.dp, end = 16.dp)) {
+            GlassPillButton("Edit", Modifier.align(Alignment.CenterStart)) { l.editMenuOpen = true }
+            GlassPillButton("Done", Modifier.align(Alignment.CenterEnd), bold = true) { l.exitEdit() }
+        }
+    }
+}
+
+@Composable
+fun GlassPillButton(text: String, modifier: Modifier = Modifier, bold: Boolean = false, kind: GlassKind = GlassKind.Regular, onClick: () -> Unit) {
+    val dark = LocalDark.current
+    val ink = if (dark) Color.White else Color(0xFF1C1C1E)
+    Box(
+        modifier
+            .height(34.dp)
+            .glass(Capsule, kind)
+            .tapOnly(onClick)
+            .padding(horizontal = 16.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        BasicText(
+            text,
+            style = Ios.callout.copy(
+                color = ink,
+                fontWeight = if (bold) androidx.compose.ui.text.font.FontWeight.SemiBold else androidx.compose.ui.text.font.FontWeight.Medium,
+            ),
+        )
+    }
+}
+
+/** Pointer tracking for drags at the root, in window coordinates. */
+private fun Modifier.rootDragTracking(l: Launcher): Modifier = pointerInput(Unit) {
+    awaitPointerEventScope {
+        while (true) {
+            val ev = awaitPointerEvent(PointerEventPass.Initial)
+            val d = l.drag
+            if (d.active && !d.releasing) {
+                val c = ev.changes.firstOrNull() ?: continue
+                if (c.pressed) d.move(c.position) else d.end()
+                ev.changes.forEach { it.consume() }
+            }
+        }
+    }
+}
+
+@Composable
+private fun DragLayer(l: Launcher, m: GridMetrics) {
+    val d = l.drag
+    val item = d.item ?: return
+    val progress = remember(item.id) { Animatable(0f) }
+    var start by remember(item.id) { mutableStateOf(Offset.Zero) }
+    LaunchedEffect(d.releasing) {
+        if (d.releasing) {
+            start = d.pos - d.grab
+            progress.snapTo(0f)
+            progress.animateTo(1f, spring(0.82f, 520f))
+            d.finish()
+        }
+    }
+    val density = LocalDensity.current
+    Box(
+        Modifier
+            .offset {
+                val p = if (d.releasing) {
+                    val t = d.releaseTarget ?: start
+                    Offset(lerp(start.x, t.x, progress.value), lerp(start.y, t.y, progress.value))
+                } else d.pos - d.grab
+                IntOffset(p.x.roundToInt(), p.y.roundToInt())
+            }
+            .graphicsLayer {
+                val s = if (d.releasing) lerp(1.1f, 1f, progress.value) else 1.1f
+                scaleX = s; scaleY = s
+                alpha = if (d.releasing && d.releaseTarget != null && d.folderTarget == null) 1f else 1f
+            },
+    ) {
+        when (item) {
+            is AppItem -> IconImage(l.app(item.key), m.icon)
+            is FolderItem -> Box(Modifier.size(m.icon).glass(m.folderRadius)) { FolderTileContent(item.apps, m.icon) }
+            is WidgetItem -> CompositionLocalProvider(LocalThumbnail provides true) {
+                WidgetContent(item, m.widgetSize(item.spanX, item.spanY), m.icon * 0.37f)
+            }
+        }
+    }
+    @Suppress("UNUSED_VARIABLE") val unused = density
+}
+
+/** Until the layout is loaded only the wallpaper is shown, so the pager starts on page 1. */
+@Composable
+private inline fun WallpaperGate(l: Launcher, onNotReady: () -> Unit) {
+    if (l.store.pages.isEmpty()) {
+        val wp = l.glass.wallpaper
+        Canvas(Modifier.fillMaxSize()) {
+            if (wp != null) drawImage(wp.sharp, dstSize = IntSize(size.width.roundToInt(), size.height.roundToInt()))
+            else drawRect(Color(0xFF1C1C1E))
+        }
+        onNotReady()
+    }
+}
