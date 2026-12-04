@@ -43,7 +43,6 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.dynamicDarkColorScheme
-import androidx.compose.material3.dynamicLightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
@@ -60,7 +59,6 @@ import androidx.compose.ui.unit.dp
 import androidx.core.view.WindowInsetsControllerCompat
 import com.fruitlauncher.Badges
 import com.fruitlauncher.I18n
-import com.fruitlauncher.data.Appearance
 import com.fruitlauncher.data.CalendarData
 import com.fruitlauncher.glass.Wallpapers
 import com.fruitlauncher.tr
@@ -74,15 +72,14 @@ import com.fruitlauncher.tr
 @Composable
 fun SettingsPage(l: Launcher) {
     val a = l.activity
-    val dark = LocalDark.current
-    val scheme = remember(dark) { if (dark) dynamicDarkColorScheme(a) else dynamicLightColorScheme(a) }
-    // dark status bar icons on the light page
-    DisposableEffect(dark) {
+    // dark Material You page (the launcher is dark-only for now)
+    val scheme = remember { dynamicDarkColorScheme(a) }
+    // light status bar icons on the dark page, even over a bright wallpaper
+    DisposableEffect(Unit) {
         val c = WindowInsetsControllerCompat(a.window, a.window.decorView)
         val before = c.isAppearanceLightStatusBars
-        c.isAppearanceLightStatusBars = !dark
-        c.isAppearanceLightNavigationBars = !dark
-        onDispose { c.isAppearanceLightStatusBars = before; c.isAppearanceLightNavigationBars = false }
+        c.isAppearanceLightStatusBars = false
+        onDispose { c.isAppearanceLightStatusBars = before }
     }
     MaterialTheme(colorScheme = scheme) {
         val bg = scheme.surfaceContainer
@@ -138,7 +135,6 @@ private fun LazyListScope.settingsContent(l: Launcher, onReset: () -> Unit) {
     }
 
     group(tr("Appearance"), listOf(
-        { SegmentedItem(Appearance.entries.map { tr(it.label) }, s.appearance.ordinal) { s.appearance = Appearance.entries[it] } },
         { NavItem(tr("Icons & Widgets"), tr(s.iconStyle.label), icon = Icons.Filled.Edit) { l.sheet = Sheet.Customize } },
         { NavItem(tr("Wallpaper"), null, glyph = G.Photo) { l.sheet = null; l.openWallpaperEditor() } },
         {
@@ -175,7 +171,7 @@ private fun LazyListScope.settingsContent(l: Launcher, onReset: () -> Unit) {
         },
         { SwitchItem(tr("Motion Highlights"), tr("Light moves across glass as you tilt the phone"), s.motionHighlights) { s.motionHighlights = it; a.updateMotion() } },
         { SwitchItem(tr("Reduce Transparency"), null, s.reduceTransparency) { s.reduceTransparency = it; a.updateMotion() } },
-        { SwitchItem(tr("Dim Wallpaper in Dark Mode"), null, s.dimWallpaperInDark) { s.dimWallpaperInDark = it } },
+        { SwitchItem(tr("Dim Wallpaper"), null, s.dimWallpaper) { s.dimWallpaper = it } },
     ))
 
     group(tr("Home Screen"), listOf(

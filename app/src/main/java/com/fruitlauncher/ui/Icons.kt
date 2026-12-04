@@ -61,6 +61,7 @@ import com.fruitlauncher.data.HomeItem
 import com.fruitlauncher.data.IconStyle
 import com.fruitlauncher.glass.GlassKind
 import com.fruitlauncher.glass.IconShape
+import com.fruitlauncher.glass.glassEdge
 import com.fruitlauncher.glass.glass
 import kotlin.math.PI
 import kotlin.math.sin
@@ -91,7 +92,9 @@ fun IconImage(app: AppInfo?, size: Dp, modifier: Modifier = Modifier, pressed: B
     Box(
         modifier
             .size(size)
-            .then(if (clear) Modifier.glass(size * 0.225f, GlassKind.Clear) else Modifier),
+            .then(if (clear) Modifier.glass(size * 0.225f, GlassKind.Clear) else Modifier)
+            // tiny icons (folder tiles, library clusters) are too small for a visible edge
+            .then(if (bmp != null && size >= 28.dp) Modifier.glassEdge(IconShape, size * 0.016f, if (clear) 1.4f else 1f) else Modifier),
     ) {
         if (bmp != null) {
             Image(

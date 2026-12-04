@@ -50,7 +50,6 @@ class GlassEnv {
 
     /** 0 = ultra clear … 1 = fully tinted (iOS 27 transparency slider). */
     var tintLevel by mutableFloatStateOf(0.35f)
-    var dark by mutableStateOf(false)
     var reduceTransparency by mutableStateOf(false)
 
     /**
@@ -115,11 +114,11 @@ class GlassEnv {
 
     fun tint(kind: GlassKind): Color {
         val t = tintLevel
-        if (reduceTransparency) return if (dark) Color(0xFF2C2C2E).copy(alpha = 0.97f) else Color(0xFFF2F2F7).copy(alpha = 0.97f)
+        if (reduceTransparency) return Color(0xFF2C2C2E).copy(alpha = 0.97f)
         return when (kind) {
-            GlassKind.Regular -> if (dark) Color.Black.copy(alpha = lerp(0.02f, 0.62f, t)) else Color.White.copy(alpha = lerp(0.02f, 0.62f, t))
-            GlassKind.Thick -> if (dark) Color(0xFF1C1C1E).copy(alpha = lerp(0.38f, 0.90f, t)) else Color(0xFFFAFAFC).copy(alpha = lerp(0.40f, 0.90f, t))
-            GlassKind.Clear -> if (dark) Color.Black.copy(alpha = lerp(0.08f, 0.55f, t)) else Color.White.copy(alpha = lerp(0.0f, 0.35f, t))
+            GlassKind.Regular -> Color.Black.copy(alpha = lerp(0.02f, 0.62f, t))
+            GlassKind.Thick -> Color(0xFF1C1C1E).copy(alpha = lerp(0.38f, 0.90f, t))
+            GlassKind.Clear -> Color.Black.copy(alpha = lerp(0.08f, 0.55f, t))
         }
     }
 
@@ -144,6 +143,7 @@ uniform shader sharp;
 uniform float uFrost;
 uniform float2 uSize;
 uniform float2 uOrigin;
+uniform float2 uScale;
 uniform float uRadius;
 uniform float4 uTint;
 uniform float2 uLight;
@@ -174,11 +174,12 @@ half4 main(float2 fc) {
     float bend = edge * edge * edge;
 
     // lens: near the rim, sample from further inside -> magnified, bent edges
-    float2 sp = uOrigin + fc - n * (uRefract * bend);
+    // uScale maps local pixels to screen pixels when the surface is scaled (zoom animations)
+    float2 sp = uOrigin + (fc - n * (uRefract * bend)) * uScale;
     float3 col = float3(wall.eval(sp).rgb);
     if (uFrost < 0.999) {
         // clear glass: show the real wallpaper, bent by the lens (with a little extra magnification)
-        float2 cp = uOrigin + hs + (fc - hs) * 0.96 - n * (uRefract * 1.6 * bend);
+        float2 cp = uOrigin + (hs + (fc - hs) * 0.96 - n * (uRefract * 1.6 * bend)) * uScale;
         col = mix(float3(sharp.eval(cp).rgb), col, uFrost);
     }
 
@@ -215,9 +216,14 @@ fun Modifier.glass(
 ): Modifier = composed {
     val env = LocalGlass.current
     val origin = remember { mutableStateOf(Offset.Zero) }
+    val far = remember { mutableStateOf(Offset.Zero) }
     val coords = remember { arrayOfNulls<androidx.compose.ui.layout.LayoutCoordinates>(1) }
     this
-        .onGloballyPositioned { coords[0] = it; origin.value = it.positionInWindow() }
+        .onGloballyPositioned {
+            coords[0] = it
+            origin.value = it.positionInWindow()
+            far.value = it.localToWindow(Offset(it.size.width.toFloat(), it.size.height.toFloat()))
+        }
         .drawWithCache {
             val shader = env.shader
             val brush = ShaderBrush(shader)
@@ -239,28 +245,40 @@ fun Modifier.glass(
                 // read the state first: that subscribes this draw to position changes (e.g. a menu's
                 // open animation), otherwise the recorded sample spot goes stale; then take the live value
                 val tracked = origin.value
-                var o = coords[0]?.takeIf { it.isAttached }?.positionInWindow() ?: tracked
+                @Suppress("UNUSED_VARIABLE") val trackedFar = far.value
+                val c = coords[0]?.takeIf { it.isAttached }
+                var o = c?.positionInWindow() ?: tracked
+                // a scaled layer (e.g. a folder zooming open) must sample the wallpaper it actually
+                // covers on screen, not a full-size area that runs off the screen edge
+                var sx = 1f; var sy = 1f
+                if (c != null && size.width > 0f && size.height > 0f) {
+                    val far = c.localToWindow(Offset(size.width, size.height))
+                    sx = ((far.x - o.x) / size.width).coerceIn(0.01f, 10f)
+                    sy = ((far.y - o.y) / size.height).coerceIn(0.01f, 10f)
+                }
                 val ps = env.previewScale
                 if (ps < 0.999f) {
                     val cx = env.screenW / 2f
                     val cy = env.screenH / 2f
                     o = Offset((o.x - cx) / ps + cx, (o.y - cy) / ps + cy)
+                    sx /= ps; sy /= ps
                 }
                 shader.setFloatUniform("uOrigin", o.x, o.y)
+                shader.setFloatUniform("uScale", sx, sy)
                 shader.setFloatUniform("uRadius", rPx)
                 shader.setFloatUniform("uTint", tint.red, tint.green, tint.blue, tint.alpha)
                 val ang = env.lightAngle
                 shader.setFloatUniform("uLight", cos(ang), sin(ang))
                 val minDim = size.minDimension
                 val (refract, bezel, spec) = when (kind) {
-                    GlassKind.Clear -> Triple(minDim * 0.10f, minDim * 0.22f, if (env.dark) 0.30f else 0.45f)
-                    GlassKind.Regular -> Triple(minOf(minDim * 0.16f, 14f * density), minOf(minDim * 0.30f, 22f * density), if (env.dark) 0.26f else 0.42f)
-                    GlassKind.Thick -> Triple(8f * density, 16f * density, if (env.dark) 0.20f else 0.30f)
+                    GlassKind.Clear -> Triple(minDim * 0.10f, minDim * 0.22f, 0.30f)
+                    GlassKind.Regular -> Triple(minOf(minDim * 0.16f, 14f * density), minOf(minDim * 0.30f, 22f * density), 0.26f)
+                    GlassKind.Thick -> Triple(8f * density, 16f * density, 0.20f)
                 }
                 shader.setFloatUniform("uRefract", refract)
                 shader.setFloatUniform("uBezel", bezel.coerceAtLeast(1f))
                 shader.setFloatUniform("uSpec", spec)
-                shader.setFloatUniform("uDark", if (env.dark) 0.35f else 0.22f)
+                shader.setFloatUniform("uDark", 0.35f)
                 shader.setFloatUniform("uDensity", density)
                 shader.setFloatUniform("uSat", if (kind == GlassKind.Thick) 1.15f else 1.3f)
                 drawRect(brush, alpha = a)

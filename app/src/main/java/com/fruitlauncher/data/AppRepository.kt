@@ -54,7 +54,7 @@ class AppRepository(private val ctx: Context, private val scope: CoroutineScope,
         override fun sizeOf(key: String, value: ImageBitmap) = value.width * value.height * 4
     }
     private var loadJob: Job? = null
-    var iconStyle: IconFactory.Style = IconFactory.Style(IconStyle.Default, 0, false)
+    var iconStyle: IconFactory.Style = IconFactory.Style(IconStyle.Default, 0)
         private set
 
     private val callback = object : LauncherApps.Callback() {

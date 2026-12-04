@@ -113,8 +113,7 @@ private fun ContextMenuOverlay(l: Launcher, m: GridMetrics) {
     }
     val t = shown ?: return
     val density = LocalDensity.current
-    val dark = LocalDark.current
-    val ink = Ios.label(dark)
+    val ink = Ios.label
     val close = { l.menu = null }
 
     val rows = remember(t) {
@@ -221,7 +220,7 @@ private fun ContextMenuOverlay(l: Launcher, m: GridMetrics) {
                 .padding(vertical = 8.dp * sc),
         ) {
             if (showSizes) {
-                WidgetSizeRow(l, t, ink, dark, sc)
+                WidgetSizeRow(l, t, ink, sc)
                 Spacer(Modifier.height(6.dp * sc))
             }
             rows.forEachIndexed { gi, group ->
@@ -258,10 +257,10 @@ private fun ContextMenuOverlay(l: Launcher, m: GridMetrics) {
  * large widget. The current form is highlighted; sizes the app has no widget for are dimmed.
  */
 @Composable
-private fun WidgetSizeRow(l: Launcher, t: MenuTarget, ink: Color, dark: Boolean, sc: Float) {
+private fun WidgetSizeRow(l: Launcher, t: MenuTarget, ink: Color, sc: Float) {
     val app = t.item as? AppItem
     val widget = t.item as? WidgetItem
-    val selBg = if (dark) Color.White.copy(alpha = 0.14f) else Color.Black.copy(alpha = 0.07f)
+    val selBg = Color.White.copy(alpha = 0.14f)
     @Composable
     fun Choice(g: G, selected: Boolean, enabled: Boolean, onTap: () -> Unit) {
         Box(
@@ -423,6 +422,23 @@ private fun FolderOverlay(l: Launcher, m: GridMetrics) {
                 .glass(m.icon * 0.62f, GlassKind.Regular)
                 .tapOnly { if (l.editMode) l.exitEdit() },
         ) {
+            // while the panel is still tile-sized, it shows the folder tile's mini grid, which fades
+            // into the real grid (otherwise the zoom starts and ends as an empty glass square)
+            if (folder != null && prog.value < 0.6f) {
+                // drawn at the tile's own size (icons already cached), stretched to the panel
+                val iconPx = with(density) { m.icon.toPx() }
+                Box(
+                    Modifier
+                        .size(m.icon)
+                        .align(Alignment.TopStart)
+                        .graphicsLayer {
+                            alpha = (1f - prog.value * 2.5f).coerceIn(0f, 1f)
+                            transformOrigin = TransformOrigin(0f, 0f)
+                            scaleX = pw / iconPx
+                            scaleY = ph / iconPx
+                        },
+                ) { FolderTileContent(folder.apps, m.icon) }
+            }
             HorizontalPager(pagerState, Modifier.fillMaxSize().graphicsLayer { alpha = prog.value.coerceIn(0f, 1f) }) { page ->
                 Box(Modifier.fillMaxSize().padding(pad)) {
                     Box(
@@ -562,8 +578,7 @@ private fun EditMenuPopover(l: Launcher, m: GridMetrics) {
         enter = fadeIn(tween(150)) + scaleIn(initialScale = 0.6f, transformOrigin = TransformOrigin(0f, 0f)),
         exit = fadeOut(tween(120)) + scaleOut(targetScale = 0.6f, transformOrigin = TransformOrigin(0f, 0f)),
     ) {
-        val dark = LocalDark.current
-        val ink = Ios.label(dark)
+        val ink = Ios.label
         val sc = m.scale * MENU_SCALE
         Box(Modifier.fillMaxSize()) {
             Scrim { l.editMenuOpen = false }
@@ -610,7 +625,6 @@ private fun AlertOverlay(l: Launcher) {
         else if (shown != null) { prog.animateTo(0f, tween(140)); shown = null }
     }
     val a = shown ?: return
-    val dark = LocalDark.current
     val sc = l.metrics?.scale ?: 1f
     Box(Modifier.fillMaxSize().graphicsLayer { alpha = prog.value.coerceIn(0f, 1f) }, contentAlignment = Alignment.Center) {
         Scrim(Color.Black.copy(alpha = 0.25f)) { }
@@ -623,12 +637,12 @@ private fun AlertOverlay(l: Launcher) {
                 .padding(start = 19.dp * sc, end = 19.dp * sc, top = 22.dp * sc, bottom = 19.dp * sc),
         ) {
             Column(Modifier.padding(horizontal = 14.dp * sc)) {
-                BasicText(a.title, style = Ios.headline.copy(color = Ios.label(dark), fontSize = 17.sp * sc, lineHeight = 22.sp * sc))
+                BasicText(a.title, style = Ios.headline.copy(color = Ios.label, fontSize = 17.sp * sc, lineHeight = 22.sp * sc))
                 if (a.message != null) {
                     Spacer(Modifier.height(4.dp * sc))
                     BasicText(
                         a.message,
-                        style = Ios.body.copy(color = Ios.label(dark).copy(alpha = if (dark) 0.5f else 0.6f), fontSize = 15.sp * sc, lineHeight = 21.sp * sc),
+                        style = Ios.body.copy(color = Ios.label.copy(alpha = 0.5f), fontSize = 15.sp * sc, lineHeight = 21.sp * sc),
                     )
                 }
             }
@@ -639,14 +653,14 @@ private fun AlertOverlay(l: Launcher) {
                     Modifier
                         .fillMaxWidth()
                         .height(47.dp * sc)
-                        .background(if (dark) Color.White.copy(alpha = 0.13f) else Color.Black.copy(alpha = 0.07f), CircleShape)
+                        .background(Color.White.copy(alpha = 0.13f), CircleShape)
                         .tapOnly { l.alert = null; btn.action() },
                     contentAlignment = Alignment.Center,
                 ) {
                     BasicText(
                         btn.label,
                         style = Ios.body.copy(
-                            color = if (btn.destructive) (if (dark) Color(0xFFFF6B66) else Ios.red) else Ios.label(dark),
+                            color = if (btn.destructive) Color(0xFFFF6B66) else Ios.label,
                             fontSize = 17.sp * sc,
                             fontWeight = if (btn.bold) FontWeight.SemiBold else FontWeight.Medium,
                         ),

@@ -157,11 +157,8 @@ object I18n {
 
         // ---- Customize (icon styles) and appearance
         "Default" to "Alap",
-        "Dark" to "Sötét",
         "Clear" to "Színtelen",
         "Tinted" to "Színezett",
-        "Light" to "Világos",
-        "Automatic" to "Automatikus",
         "glass|Clear" to "Átlátszó",
         "Large Icons" to "Nagy ikonok",
         "Hides app names" to "Elrejti az appok nevét",
@@ -189,7 +186,7 @@ object I18n {
         "Motion Highlights" to "Mozgási fények",
         "Light moves across glass as you tilt the phone" to "A fény végigfut az üvegen, ahogy dönti a telefont",
         "Reduce Transparency" to "Átlátszóság csökkentése",
-        "Dim Wallpaper in Dark Mode" to "Háttérkép sötétítése Sötét módban",
+        "Dim Wallpaper" to "Háttérkép sötétítése",
         "Adjust how transparent glass looks on the dock, folders, menus and widgets." to "Beállíthatja, mennyire legyen átlátszó az üveg a Dockon, a mappákon, a menükön és a widgeteken.",
         "Reduce Transparency is on, so glass is drawn solid. Moving the slider turns it off." to "Az Átlátszóság csökkentése be van kapcsolva, ezért az üveg nem átlátszó. A csúszka mozgatása kikapcsolja.",
         "Reduce Transparency is on. Moving the slider turns it off." to "Az Átlátszóság csökkentése be van kapcsolva. A csúszka mozgatása kikapcsolja.",

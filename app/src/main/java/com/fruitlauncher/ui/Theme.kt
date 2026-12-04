@@ -36,16 +36,16 @@ private fun interFont(w: Int) = Font(
 /** Inter is the closest freely licensed match to SF Pro. */
 val Inter = FontFamily(interFont(300), interFont(400), interFont(500), interFont(600), interFont(700), interFont(800))
 
-val LocalDark = staticCompositionLocalOf { false }
 
 object Ios {
     val red = Color(0xFFFF3B30)
     val blue = Color(0xFF0A84FF)
     val green = Color(0xFF34C759)
     val orange = Color(0xFFFF9500)
-    fun label(dark: Boolean) = if (dark) Color.White else Color.Black
-    fun secondary(dark: Boolean) = if (dark) Color(0x99EBEBF5) else Color(0x993C3C43)
-    fun separator(dark: Boolean) = if (dark) Color(0x40FFFFFF) else Color(0x26000000)
+    // dark-only palette (the launcher has no Light mode)
+    val label = Color.White
+    val secondary = Color(0x99EBEBF5)
+    val separator = Color(0x40FFFFFF)
 
     val iconLabel = TextStyle(
         fontFamily = Inter, fontSize = 11.5.sp, fontWeight = FontWeight.Medium, color = Color.White,

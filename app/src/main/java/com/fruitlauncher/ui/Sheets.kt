@@ -71,7 +71,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.graphics.drawable.toBitmap
 import com.fruitlauncher.Badges
-import com.fruitlauncher.data.Appearance
 import com.fruitlauncher.data.IconStyle
 import com.fruitlauncher.data.WidgetItem
 import com.fruitlauncher.glass.GlassKind
@@ -110,7 +109,6 @@ private fun SheetFrame(
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val nav = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
-    val dark = LocalDark.current
     Box(Modifier.fillMaxSize()) {
         Scrim(Color.Black.copy(alpha = if (full) 0.3f else 0f)) { l.sheet = null }
         Column(
@@ -125,14 +123,14 @@ private fun SheetFrame(
             if (title == null) {
                 // iOS 26 sheet grabber
                 Box(Modifier.fillMaxWidth().padding(top = 8.dp, bottom = 12.dp), contentAlignment = Alignment.Center) {
-                    Box(Modifier.size(40.dp, 5.dp).background(Ios.label(dark).copy(alpha = 0.3f), CircleShape))
+                    Box(Modifier.size(40.dp, 5.dp).background(Ios.label.copy(alpha = 0.3f), CircleShape))
                 }
             } else Box(Modifier.fillMaxWidth().padding(14.dp)) {
                 Box(
-                    Modifier.align(Alignment.CenterStart).size(40.dp).background(if (dark) Color.White.copy(alpha = 0.12f) else Color.Black.copy(alpha = 0.06f), CircleShape).tapOnly { l.sheet = null },
+                    Modifier.align(Alignment.CenterStart).size(40.dp).background(Color.White.copy(alpha = 0.12f), CircleShape).tapOnly { l.sheet = null },
                     contentAlignment = Alignment.Center,
-                ) { Glyph(G.Close, Ios.label(dark), 16.dp, stroke = 2.3f) }
-                BasicText(title, Modifier.align(Alignment.Center), style = Ios.headline.copy(color = Ios.label(dark), fontSize = 17.sp))
+                ) { Glyph(G.Close, Ios.label, 16.dp, stroke = 2.3f) }
+                BasicText(title, Modifier.align(Alignment.Center), style = Ios.headline.copy(color = Ios.label, fontSize = 17.sp))
                 Box(
                     Modifier.align(Alignment.CenterEnd).size(40.dp).background(Ios.blue, CircleShape).tapOnly { l.sheet = null },
                     contentAlignment = Alignment.Center,
@@ -156,8 +154,7 @@ private fun SheetFrame(
 @Composable
 private fun CustomizeSheet(l: Launcher) {
     val s = l.settings
-    val dark = LocalDark.current
-    val ink = Ios.label(dark)
+    val ink = Ios.label
     val nav = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
     val sample = remember {
         l.currentPage()?.items?.firstNotNullOfOrNull { (it as? com.fruitlauncher.data.AppItem)?.let { a -> l.app(a.key) } }
@@ -176,23 +173,6 @@ private fun CustomizeSheet(l: Launcher) {
                 .padding(start = 18.dp, end = 18.dp, top = 14.dp, bottom = 18.dp),
         ) {
             Box(Modifier.fillMaxWidth().height(44.dp)) {
-                // appearance: Automatic → Light → Dark
-                Box(
-                    Modifier.align(Alignment.CenterStart).size(44.dp).tapOnly {
-                        s.appearance = when (s.appearance) {
-                            Appearance.System -> Appearance.Light
-                            Appearance.Light -> Appearance.Dark
-                            Appearance.Dark -> Appearance.System
-                        }
-                    },
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Glyph(if (s.appearance == Appearance.Dark) G.Moon else G.Sun, ink, 24.dp, stroke = 1.7f)
-                    if (s.appearance == Appearance.System) BasicText(
-                        "A", Modifier.align(Alignment.BottomEnd).padding(end = 4.dp, bottom = 2.dp),
-                        style = Ios.caption.copy(color = ink, fontSize = 10.sp, fontWeight = FontWeight.Bold),
-                    )
-                }
                 BasicText(tr("Customize"), Modifier.align(Alignment.Center), style = Ios.headline.copy(color = ink, fontSize = 17.sp))
                 Box(
                     Modifier.align(Alignment.CenterEnd).size(44.dp).tapOnly { s.largeIcons = !s.largeIcons },
@@ -201,7 +181,7 @@ private fun CustomizeSheet(l: Launcher) {
             }
             Spacer(Modifier.height(16.dp))
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                IconStyle.entries.forEach { st -> StylePreview(l, sample, st, s.iconStyle == st, dark) { s.iconStyle = st } }
+                IconStyle.entries.forEach { st -> StylePreview(l, sample, st, s.iconStyle == st) { s.iconStyle = st } }
             }
             if (s.iconStyle == IconStyle.Tinted) {
                 Spacer(Modifier.height(12.dp))
@@ -211,15 +191,15 @@ private fun CustomizeSheet(l: Launcher) {
             }
             Spacer(Modifier.height(14.dp))
             Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp)) {
-                BasicText(tr("Clear", "glass"), Modifier.weight(1f), style = Ios.footnote.copy(color = Ios.secondary(dark)))
-                BasicText(tr("Liquid Glass"), Modifier.weight(1f), style = Ios.footnote.copy(color = Ios.secondary(dark), textAlign = TextAlign.Center, fontWeight = FontWeight.SemiBold))
-                BasicText(tr("Tinted"), Modifier.weight(1f), style = Ios.footnote.copy(color = Ios.secondary(dark), textAlign = TextAlign.End))
+                BasicText(tr("Clear", "glass"), Modifier.weight(1f), style = Ios.footnote.copy(color = Ios.secondary))
+                BasicText(tr("Liquid Glass"), Modifier.weight(1f), style = Ios.footnote.copy(color = Ios.secondary, textAlign = TextAlign.Center, fontWeight = FontWeight.SemiBold))
+                BasicText(tr("Tinted"), Modifier.weight(1f), style = Ios.footnote.copy(color = Ios.secondary, textAlign = TextAlign.End))
             }
             Slider(s.glassTint, { s.glassTint = it; if (s.reduceTransparency) { s.reduceTransparency = false; l.activity.updateMotion() } })
             if (s.reduceTransparency) {
                 BasicText(
                     tr("Reduce Transparency is on. Moving the slider turns it off."),
-                    style = Ios.footnote.copy(color = Ios.secondary(dark), textAlign = TextAlign.Center),
+                    style = Ios.footnote.copy(color = Ios.secondary, textAlign = TextAlign.Center),
                     modifier = Modifier.fillMaxWidth(),
                 )
             }
@@ -229,12 +209,12 @@ private fun CustomizeSheet(l: Launcher) {
 
 /** One icon-style choice: a real app icon rendered in that style, with the label in a glass pill when selected. */
 @Composable
-private fun StylePreview(l: Launcher, app: com.fruitlauncher.data.AppInfo?, st: IconStyle, selected: Boolean, dark: Boolean, onClick: () -> Unit) {
+private fun StylePreview(l: Launcher, app: com.fruitlauncher.data.AppInfo?, st: IconStyle, selected: Boolean, onClick: () -> Unit) {
     val size = 66.dp
     val px = with(LocalDensity.current) { size.roundToPx() }
     val tint = android.graphics.Color.HSVToColor(floatArrayOf(l.settings.tintHue, l.settings.tintSat, 1f))
-    val bmp by produceState<ImageBitmap?>(null, app?.key, st, tint, dark) {
-        value = app?.let { l.repo.renderStyled(it, px, com.fruitlauncher.data.IconFactory.Style(st, tint, dark)) }
+    val bmp by produceState<ImageBitmap?>(null, app?.key, st, tint) {
+        value = app?.let { l.repo.renderStyled(it, px, com.fruitlauncher.data.IconFactory.Style(st, tint)) }
     }
     Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.tapOnly(onClick)) {
         Box(
@@ -247,7 +227,7 @@ private fun StylePreview(l: Launcher, app: com.fruitlauncher.data.AppInfo?, st: 
                 .then(if (selected) Modifier.glass(com.fruitlauncher.glass.Capsule, GlassKind.Regular) else Modifier)
                 .padding(horizontal = 12.dp, vertical = 6.dp),
         ) {
-            BasicText(tr(st.label), style = Ios.subhead.copy(color = Ios.label(dark), fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium))
+            BasicText(tr(st.label), style = Ios.subhead.copy(color = Ios.label, fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium))
         }
     }
 }
@@ -328,7 +308,6 @@ private fun AddWidgetSheet(l: Launcher, m: GridMetrics) {
 
 @Composable
 private fun WidgetGallery(l: Launcher, m: GridMetrics, apps: List<WidgetApp>, onOpen: (WidgetApp) -> Unit) {
-    val dark = LocalDark.current
     val sc = m.scale
     var q by remember { mutableStateOf("") }
     val fr = remember { FocusRequester() }
@@ -363,8 +342,8 @@ private fun WidgetGallery(l: Launcher, m: GridMetrics, apps: List<WidgetApp>, on
                                 ) {
                                     ScaledPreview(sz, w / sz.width) { WidgetContent(WidgetItem("preview-${b.kind}", b.kind, b.sx, b.sy), sz, m.widgetRadius) }
                                     Spacer(Modifier.height(10.dp))
-                                    BasicText(tr(b.name), style = Ios.headline.copy(color = Ios.label(dark), fontSize = 16.sp))
-                                    BasicText(tr(b.subtitle), style = Ios.subhead.copy(color = Ios.secondary(dark)))
+                                    BasicText(tr(b.name), style = Ios.headline.copy(color = Ios.label, fontSize = 16.sp))
+                                    BasicText(tr(b.subtitle), style = Ios.subhead.copy(color = Ios.secondary))
                                 }
                             }
                         }
@@ -384,10 +363,10 @@ private fun WidgetGallery(l: Launcher, m: GridMetrics, apps: List<WidgetApp>, on
                 Box(Modifier.weight(1f).fillMaxHeight()) {
                     BasicText(
                         a.name, Modifier.align(Alignment.CenterStart).padding(end = 16.dp),
-                        style = Ios.body.copy(color = Ios.label(dark), fontSize = 18.sp * sc, fontWeight = FontWeight.Medium),
+                        style = Ios.body.copy(color = Ios.label, fontSize = 18.sp * sc, fontWeight = FontWeight.Medium),
                         maxLines = 1, overflow = TextOverflow.Ellipsis,
                     )
-                    if (i < shownApps.lastIndex) Box(Modifier.align(Alignment.BottomStart).fillMaxWidth().height(0.5.dp).background(Ios.separator(dark)))
+                    if (i < shownApps.lastIndex) Box(Modifier.align(Alignment.BottomStart).fillMaxWidth().height(0.5.dp).background(Ios.separator))
                 }
             }
         }
@@ -398,7 +377,6 @@ private fun WidgetGallery(l: Launcher, m: GridMetrics, apps: List<WidgetApp>, on
 /** iOS widget detail: app header, swipeable widget pages, blue Add Widget button. */
 @Composable
 private fun WidgetDetail(l: Launcher, m: GridMetrics, a: WidgetApp, onClose: () -> Unit) {
-    val dark = LocalDark.current
     val sc = m.scale
     val pager = rememberPagerState { a.entries.size }
     Column(Modifier.fillMaxSize()) {
@@ -407,11 +385,11 @@ private fun WidgetDetail(l: Launcher, m: GridMetrics, a: WidgetApp, onClose: () 
             Spacer(Modifier.width(10.dp * sc))
             BasicText(
                 a.name, Modifier.weight(1f),
-                style = Ios.headline.copy(color = Ios.label(dark), fontSize = 16.sp * sc),
+                style = Ios.headline.copy(color = Ios.label, fontSize = 16.sp * sc),
                 maxLines = 1, overflow = TextOverflow.Ellipsis,
             )
             Box(Modifier.size(36.dp * sc).tapOnly(onClose), contentAlignment = Alignment.Center) {
-                Glyph(G.Close, Ios.label(dark), 20.dp * sc, stroke = 2f)
+                Glyph(G.Close, Ios.label, 20.dp * sc, stroke = 2f)
             }
         }
         HorizontalPager(pager, Modifier.weight(1f).fillMaxWidth()) { page ->
@@ -420,13 +398,13 @@ private fun WidgetDetail(l: Launcher, m: GridMetrics, a: WidgetApp, onClose: () 
                 Spacer(Modifier.height(30.dp * sc))
                 BasicText(
                     e.title, Modifier.padding(horizontal = 24.dp * sc),
-                    style = Ios.title1.copy(color = Ios.label(dark), fontSize = 27.sp * sc, textAlign = TextAlign.Center),
+                    style = Ios.title1.copy(color = Ios.label, fontSize = 27.sp * sc, textAlign = TextAlign.Center),
                 )
                 if (e.description.isNotEmpty()) {
                     Spacer(Modifier.height(6.dp * sc))
                     BasicText(
                         e.description, Modifier.padding(horizontal = 26.dp * sc),
-                        style = Ios.body.copy(color = Ios.secondary(dark), fontSize = 15.5.sp * sc, textAlign = TextAlign.Center, lineHeight = 21.sp * sc),
+                        style = Ios.body.copy(color = Ios.secondary, fontSize = 15.5.sp * sc, textAlign = TextAlign.Center, lineHeight = 21.sp * sc),
                         maxLines = 4,
                     )
                 }
@@ -445,7 +423,7 @@ private fun WidgetDetail(l: Launcher, m: GridMetrics, a: WidgetApp, onClose: () 
         if (a.entries.size > 1) {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp * sc, Alignment.CenterHorizontally)) {
                 repeat(a.entries.size) { i ->
-                    Box(Modifier.size(7.dp * sc).background(Ios.label(dark).copy(alpha = if (i == pager.currentPage) 0.9f else 0.3f), CircleShape))
+                    Box(Modifier.size(7.dp * sc).background(Ios.label.copy(alpha = if (i == pager.currentPage) 0.9f else 0.3f), CircleShape))
                 }
             }
         }

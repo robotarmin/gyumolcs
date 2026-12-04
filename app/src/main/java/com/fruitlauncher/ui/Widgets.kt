@@ -46,6 +46,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
@@ -70,6 +71,7 @@ import com.fruitlauncher.data.LauncherWidgetView
 import com.fruitlauncher.data.WidgetItem
 import com.fruitlauncher.glass.GlassKind
 import com.fruitlauncher.glass.SmoothShape
+import com.fruitlauncher.glass.glassEdge
 import com.fruitlauncher.glass.glass
 import kotlinx.coroutines.delay
 import java.text.SimpleDateFormat
@@ -80,24 +82,22 @@ import kotlin.math.cos
 import kotlin.math.min
 import kotlin.math.sin
 
-/** Widget styling follows the icon appearance (Clear/Tinted → glass, Dark → dark). */
-private enum class WStyle { Color, Dark, Glass }
+/** Widget styling follows the icon appearance (Clear/Tinted → glass, Default → dark). */
+private enum class WStyle { Dark, Glass }
 
 @Composable
 private fun wstyle(): WStyle {
     val l = LocalLauncher.current
     return when (l.settings.iconStyle) {
         IconStyle.Clear, IconStyle.Tinted -> WStyle.Glass
-        IconStyle.Dark -> WStyle.Dark
-        IconStyle.Default -> if (LocalDark.current) WStyle.Dark else WStyle.Color
+        IconStyle.Default -> WStyle.Dark
     }
 }
 
 @Composable
-private fun Modifier.widgetBg(radius: Dp, colorBrush: Brush, darkBrush: Brush? = null): Modifier = when (wstyle()) {
+private fun Modifier.widgetBg(radius: Dp, brush: Brush? = null): Modifier = when (wstyle()) {
     WStyle.Glass -> glass(radius, GlassKind.Regular)
-    WStyle.Dark -> clip(SmoothShape(radius)).background(darkBrush ?: Brush.verticalGradient(listOf(Color(0xFF1C1C1E), Color(0xFF1C1C1E))))
-    WStyle.Color -> clip(SmoothShape(radius)).background(colorBrush)
+    WStyle.Dark -> clip(SmoothShape(radius)).background(brush ?: SolidColor(Color(0xFF1C1C1E)))
 }
 
 fun widgetLabel(kind: String) = when (kind) {
@@ -174,7 +174,6 @@ private fun BoxScope.ResizeHandle(l: Launcher, item: WidgetItem, m: GridMetrics,
     val options = remember(item.kind, item.widgetId) { l.resizeOptions(item) }
     if (options.size < 2) return
     val cur = rememberUpdatedState(item)
-    val dark = LocalDark.current
     Canvas(Modifier.matchParentSize()) {
         val r = radius.toPx()
         val ring = r + 7.dp.toPx()
@@ -183,7 +182,7 @@ private fun BoxScope.ResizeHandle(l: Launcher, item: WidgetItem, m: GridMetrics,
         val tl = Offset(c.x - ring, c.y - ring)
         val sz = Size(ring * 2, ring * 2)
         drawArc(Color.Black.copy(alpha = 0.25f), 8f, 74f, false, tl + Offset(0f, 1.dp.toPx()), sz, style = Stroke(sw + 1.dp.toPx(), cap = StrokeCap.Round))
-        drawArc(if (dark) Color(0xFF575B64) else Color(0xFFB9BCC2), 8f, 74f, false, tl, sz, style = Stroke(sw, cap = StrokeCap.Round))
+        drawArc(Color(0xFF575B64), 8f, 74f, false, tl, sz, style = Stroke(sw, cap = StrokeCap.Round))
         drawArc(Color.White.copy(alpha = 0.22f), 12f, 66f, false, tl + Offset(-1.5f, -1.5f), sz, style = Stroke(1.2.dp.toPx(), cap = StrokeCap.Round))
     }
     Box(
@@ -232,6 +231,13 @@ fun widgetTap(l: Launcher, item: WidgetItem) {
 /** Renders the visual of a widget (also used in previews and the Today view). */
 @Composable
 fun WidgetContent(item: WidgetItem, size: DpSize, radius: Dp) {
+    // same glass edge as app icons; glass-style widgets already get one from the glass shader
+    val edge = if (wstyle() != WStyle.Glass) Modifier.glassEdge(SmoothShape(radius), 1.dp) else Modifier
+    Box(Modifier.size(size).then(edge)) { WidgetBody(item, size, radius) }
+}
+
+@Composable
+private fun WidgetBody(item: WidgetItem, size: DpSize, radius: Dp) {
     when (item.kind) {
         WidgetItem.WEATHER -> WeatherWidget(size, radius)
         WidgetItem.CALENDAR -> CalendarWidget(size, radius, medium = false)
@@ -261,13 +267,12 @@ private fun WeatherWidget(size: DpSize, radius: Dp) {
         else -> Color(0xFF2F7DD3) to Color(0xFF6BB0EC)
     }
     val white = Color.White
-    // iOS keeps the weather sky in dark mode (slightly deeper); only the Dark icon style goes black
-    val keepSky = l.settings.iconStyle == IconStyle.Default
+    // iOS keeps the weather sky in Dark Mode, slightly deeper
     val deep = { c: Color -> androidx.compose.ui.graphics.lerp(c, Color.Black, 0.15f) }
     Column(
         Modifier
             .size(size)
-            .widgetBg(radius, Brush.verticalGradient(listOf(top, bottom)), if (keepSky) Brush.verticalGradient(listOf(deep(top), deep(bottom))) else null)
+            .widgetBg(radius, Brush.verticalGradient(listOf(deep(top), deep(bottom))))
             .padding(14.dp),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -323,13 +328,13 @@ private fun CalendarWidget(size: DpSize, radius: Dp, medium: Boolean) {
     val day = remember(now / 3_600_000) { Calendar.getInstance() }
     val events by produceState(emptyList<CalEvent>(), now / 300_000) { value = CalendarData.upcoming(ctx, if (medium) 2 else 1) }
     val style = wstyle()
-    val fg = if (style == WStyle.Color) Color.Black else Color.White
-    val sub = if (style == WStyle.Color) Color(0xFF8E8E93) else Color.White.copy(alpha = 0.7f)
+    val fg = Color.White
+    val sub = Color.White.copy(alpha = 0.7f)
     val accent = if (style == WStyle.Glass) Color.White else Ios.red
     val dayName = SimpleDateFormat("EEEE", com.fruitlauncher.I18n.locale).format(day.time).uppercase()
     val timeFmt = android.text.format.DateFormat.getTimeFormat(ctx)
 
-    Row(Modifier.size(size).widgetBg(radius, Brush.verticalGradient(listOf(Color.White, Color.White))).padding(14.dp)) {
+    Row(Modifier.size(size).widgetBg(radius).padding(14.dp)) {
         Column(if (medium) Modifier.width(size.width * 0.36f) else Modifier.fillMaxWidth()) {
             BasicText(dayName, style = Ios.caption.copy(color = accent, fontWeight = FontWeight.Bold, fontSize = 12.sp, letterSpacing = 0.3.sp))
             BasicText(
@@ -382,9 +387,9 @@ private fun ClockWidget(size: DpSize, radius: Dp) {
         }
     }
     val style = wstyle()
-    val face = if (style == WStyle.Color) Color.White else Color(0xFF111113)
-    val ink = if (style == WStyle.Color) Color.Black else Color.White
-    Box(Modifier.size(size).widgetBg(radius, Brush.verticalGradient(listOf(Color(0xFF1C1C1E), Color(0xFF0E0E10)))).padding(12.dp)) {
+    val face = Color(0xFF111113)
+    val ink = Color.White
+    Box(Modifier.size(size).widgetBg(radius).padding(12.dp)) {
         Canvas(Modifier.fillMaxSize()) {
             val r = min(this.size.width, this.size.height) / 2f
             val c = Offset(this.size.width / 2, this.size.height / 2)
@@ -439,13 +444,13 @@ private fun BatteryWidget(size: DpSize, radius: Dp) {
         onDispose { runCatching { ctx.unregisterReceiver(rcv) } }
     }
     val style = wstyle()
-    val ink = if (style == WStyle.Color) Color.Black else Color.White
+    val ink = Color.White
     val ring = when {
         level in 0..20 && !charging -> Ios.red
         else -> Ios.green
     }
     Column(
-        Modifier.size(size).widgetBg(radius, Brush.verticalGradient(listOf(Color.White, Color(0xFFF2F2F7)))).padding(16.dp),
+        Modifier.size(size).widgetBg(radius).padding(16.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {

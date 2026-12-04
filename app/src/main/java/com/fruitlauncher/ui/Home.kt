@@ -20,7 +20,6 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
-import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -76,7 +75,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.util.lerp
 import com.fruitlauncher.data.AppItem
-import com.fruitlauncher.data.Appearance
 import com.fruitlauncher.data.FolderItem
 import com.fruitlauncher.data.GRID_ROWS
 import com.fruitlauncher.data.PageModel
@@ -93,26 +91,19 @@ import kotlin.math.roundToInt
 
 @Composable
 fun LauncherRoot(l: Launcher) {
-    val dark = when (l.settings.appearance) {
-        Appearance.System -> isSystemInDarkTheme()
-        Appearance.Light -> false
-        Appearance.Dark -> true
-    }
     val iconStyle = com.fruitlauncher.data.IconFactory.Style(
         l.settings.iconStyle,
         android.graphics.Color.HSVToColor(floatArrayOf(l.settings.tintHue, l.settings.tintSat, 1f)),
-        dark,
     )
     // read in composition (not inside SideEffect) so changes are tracked and pushed to the glass
     val glassTint = l.settings.glassTint
     val reduce = l.settings.reduceTransparency
     SideEffect {
         l.repo.setStyle(iconStyle)
-        l.glass.dark = dark
         l.glass.tintLevel = glassTint
         l.glass.reduceTransparency = reduce
     }
-    CompositionLocalProvider(LocalLauncher provides l, LocalGlass provides l.glass, LocalDark provides dark) {
+    CompositionLocalProvider(LocalLauncher provides l, LocalGlass provides l.glass) {
         // a language switch rebuilds the UI so remembered strings are re-read
         androidx.compose.runtime.key(com.fruitlauncher.I18n.lang) {
         BoxWithConstraints(Modifier.fillMaxSize().rootDragTracking(l)) {
@@ -269,14 +260,14 @@ const val PREVIEW_SCALE = 0.695f
 /**
  * The system draws the real wallpaper behind the (transparent) window, so lock screen, recents
  * and app transitions all match. This layer only adds the frosted copy (App Library, Today,
- * overlays, the Blur option), the dark-mode dim, and the chooser preview.
+ * overlays, the Blur option), the dim, and the chooser preview.
  */
 @Composable
 private fun WallpaperLayer(l: Launcher, pager: PagerState, blur: State<Float>) {
     val wp = l.glass.wallpaper
     val override = l.wallOverride
     val draft = l.wallDraft
-    val dim = LocalDark.current && l.settings.dimWallpaperInDark
+    val dim = l.settings.dimWallpaper
     val homeBlur = draft?.blur ?: l.settings.blurHomeWallpaper
     val count = l.todayOffset + l.visiblePages.size + 1
     Canvas(Modifier.fillMaxSize()) {
@@ -420,7 +411,7 @@ private fun PillOrDots(l: Launcher, pager: PagerState, modifier: Modifier) {
     }
     val dots = l.editMode || lingering || scrolling || !l.settings.showSearchButton
     val wp = l.glass.wallpaper
-    val ink = if (!LocalDark.current && (wp?.luminance ?: 0f) > 0.72f) Color(0xFF1C1C1E) else Color.White
+    val ink = Color.White
     val glassBg = l.settings.showSearchButton || l.editMode
     val sc = m?.scale ?: 1f
     Box(
@@ -492,7 +483,7 @@ private fun EditTopBar(l: Launcher, m: GridMetrics) {
 /** iOS 26 edit-mode button: a short glass capsule holding a glyph (brush / checkmark). */
 @Composable
 fun GlassIconPill(g: G, modifier: Modifier = Modifier, sc: Float = 1f, onClick: () -> Unit) {
-    val ink = if (LocalDark.current) Color.White else Color(0xFF1C1C1E)
+    val ink = Color.White
     Box(
         modifier.size(63.dp * sc, 30.dp * sc).glass(Capsule).tapOnly(onClick),
         contentAlignment = Alignment.Center,
@@ -501,8 +492,7 @@ fun GlassIconPill(g: G, modifier: Modifier = Modifier, sc: Float = 1f, onClick: 
 
 @Composable
 fun GlassPillButton(text: String, modifier: Modifier = Modifier, bold: Boolean = false, kind: GlassKind = GlassKind.Regular, onClick: () -> Unit) {
-    val dark = LocalDark.current
-    val ink = if (dark) Color.White else Color(0xFF1C1C1E)
+    val ink = Color.White
     Box(
         modifier
             .height(34.dp)

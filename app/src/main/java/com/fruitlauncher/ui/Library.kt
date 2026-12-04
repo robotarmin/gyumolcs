@@ -112,7 +112,6 @@ fun AppLibraryPage(l: Launcher, m: GridMetrics) {
     val margin = 22.dp
     val gap = 22.dp
     val tileW = (m.screenW - margin * 2 - gap) / 2
-    val dark = LocalDark.current
     val density = LocalDensity.current
     // Pull down at the top of the list → open the A–Z search (iOS behaviour)
     val pull = remember(l) {
@@ -169,7 +168,7 @@ fun AppLibraryPage(l: Launcher, m: GridMetrics) {
             horizontalArrangement = Arrangement.Center,
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            val ink = if (dark) Color.White.copy(alpha = 0.85f) else Color(0xFF1C1C1E).copy(alpha = 0.7f)
+            val ink = Color.White.copy(alpha = 0.85f)
             Glyph(G.Search, ink, 17.dp, stroke = 2.2f)
             Spacer(Modifier.width(6.dp))
             BasicText(tr("App Library"), style = Ios.body.copy(color = ink, fontWeight = FontWeight.Medium))
@@ -422,7 +421,7 @@ fun SearchField(
     sc: Float = 1f,
     onSubmit: () -> Unit,
 ) {
-    val ink = if (LocalDark.current) Color.White else Color(0xFF1C1C1E)
+    val ink = Color.White
     val strong = onMic != null
     Row(
         modifier.height(height).glass(Capsule).padding(horizontal = 14.dp * sc),

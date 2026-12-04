@@ -92,8 +92,8 @@ fun SpotlightOverlay(l: Launcher, m: GridMetrics) {
                         if (calc != null) item {
                             Card {
                                 Column(Modifier.padding(16.dp)) {
-                                    BasicText(q.trim(), style = Ios.footnote.copy(color = cardInk(LocalDark.current).copy(alpha = 0.6f)))
-                                    BasicText("= $calc", style = Ios.title1.copy(color = cardInk(LocalDark.current)))
+                                    BasicText(q.trim(), style = Ios.footnote.copy(color = cardInk.copy(alpha = 0.6f)))
+                                    BasicText("= $calc", style = Ios.title1.copy(color = cardInk))
                                 }
                             }
                         }
@@ -110,7 +110,7 @@ fun SpotlightOverlay(l: Launcher, m: GridMetrics) {
                             Card {
                                 Column {
                                     ActionRow(G.Search, trf("Search Web for “%s”", q.trim())) { webSearch(l, q); close() }
-                                    Box(Modifier.padding(start = 52.dp).fillMaxWidth().height(0.5.dp).background(Ios.separator(LocalDark.current)))
+                                    Box(Modifier.padding(start = 52.dp).fillMaxWidth().height(0.5.dp).background(Ios.separator))
                                     ActionRow(G.Plus, tr("Search in Play Store")) {
                                         l.activity.safeStart(Intent(Intent.ACTION_VIEW, Uri.parse("market://search?q=" + Uri.encode(q.trim()))))
                                         close()
@@ -142,8 +142,7 @@ private fun SectionTitle(t: String) {
     BasicText(t, Modifier.padding(start = 4.dp), style = Ios.headline.copy(color = Color.White, fontSize = 17.sp, shadow = Ios.iconLabel.shadow))
 }
 
-@Composable
-private fun cardInk(dark: Boolean) = if (dark) Color.White else Color(0xFF1C1C1E)
+private val cardInk = Color.White
 
 @Composable
 private fun Card(content: @Composable () -> Unit) {
@@ -164,7 +163,7 @@ private fun AppGridCard(l: Launcher, m: GridMetrics, apps: List<AppInfo>) {
                                 val coords = remember { mutableStateOf<LayoutCoordinates?>(null) }
                                 IconImage(app, m.icon * 0.95f, Modifier.onPlaced { coords.value = it }.tapOnly { l.launch(app, coords.value.windowRect()) })
                                 Spacer(Modifier.height(5.dp))
-                                IconLabel(app.label, 76.dp, color = cardInk(LocalDark.current))
+                                IconLabel(app.label, 76.dp, color = cardInk)
                             }
                         }
                     }
@@ -184,7 +183,7 @@ private fun AppRow(l: Launcher, app: AppInfo) {
         IconImage(app, 48.dp, Modifier.onPlaced { coords.value = it })
         Spacer(Modifier.width(14.dp))
         Column {
-            val ink = cardInk(LocalDark.current)
+            val ink = cardInk
             BasicText(app.label, style = Ios.headline.copy(color = ink, fontSize = 17.sp), maxLines = 1, overflow = TextOverflow.Ellipsis)
             BasicText(if (app.isWork) tr("Work App") else tr("App"), style = Ios.footnote.copy(color = ink.copy(alpha = 0.6f)))
         }
@@ -201,7 +200,7 @@ private fun ActionRow(g: G, text: String, onClick: () -> Unit) {
             Glyph(g, Color.White, 15.dp, stroke = 2.4f)
         }
         Spacer(Modifier.width(12.dp))
-        BasicText(text, style = Ios.body.copy(color = cardInk(LocalDark.current), fontWeight = FontWeight.Medium), maxLines = 1, overflow = TextOverflow.Ellipsis)
+        BasicText(text, style = Ios.body.copy(color = cardInk, fontWeight = FontWeight.Medium), maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }
 
