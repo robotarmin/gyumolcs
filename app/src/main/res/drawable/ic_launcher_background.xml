@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Blank app icon: a plain white-to-gray gradient, like an iOS placeholder icon. -->
+<shape xmlns:android="http://schemas.android.com/apk/res/android" android:shape="rectangle">
+    <gradient android:angle="270" android:startColor="#FFFFFF" android:endColor="#E2E2E5" />
+</shape>

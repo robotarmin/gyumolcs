@@ -28,6 +28,10 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.text.BasicTextField
@@ -194,6 +198,13 @@ private fun ContextMenuOverlay(l: Launcher, m: GridMetrics) {
                 is FolderItem -> Box(Modifier.size(w).glass(m.folderRadius)) { FolderTileContent(it.apps, w) }
                 else -> IconImage(t.app, w)
             }
+            // the badge lifts and scales with the icon instead of disappearing behind it
+            val badge = if (!l.settings.badges || l.editMode) 0 else when (val it = t.item) {
+                is FolderItem -> it.apps.sumOf { k -> com.fruitlauncher.Badges.counts[k.pkg] ?: 0 }
+                is WidgetItem -> 0
+                else -> t.app?.let { a -> com.fruitlauncher.Badges.counts[a.key.pkg] } ?: 0
+            }
+            if (badge > 0) NotificationBadge(badge, Modifier.align(Alignment.TopEnd).offset(8.dp, (-8).dp))
         }
         Column(
             Modifier
@@ -305,6 +316,7 @@ private fun FolderOverlay(l: Launcher, m: GridMetrics) {
         } else if (shown != null) { prog.animateTo(0f, tween(200)); shown = null }
     }
     val of = shown ?: return
+    if (of.folder == null) { CategoryView(l, m, of) { prog.value }; return }
     val density = LocalDensity.current
     val folder = of.folder
     val apps: List<AppKey> = folder?.apps ?: of.apps.orEmpty()
@@ -332,34 +344,66 @@ private fun FolderOverlay(l: Launcher, m: GridMetrics) {
     Box(Modifier.fillMaxSize()) {
         Scrim(Color.Black.copy(alpha = 0.10f * prog.value)) { l.openFolder = null }
 
-        // title: large, left-aligned over the panel
-        Box(
-            Modifier
-                .offset(panelLeft + 18.dp * sc, panelTop - 76.dp * sc)
-                .width(panelW - 18.dp * sc)
-                .height(56.dp * sc)
-                .graphicsLayer { alpha = prog.value.coerceIn(0f, 1f) },
-            contentAlignment = Alignment.CenterStart,
-        ) {
-            val editable = folder != null && (of.renaming || l.editMode)
-            if (editable) {
-                var text by remember(folder) { mutableStateOf(folder!!.name) }
-                val fr = remember { FocusRequester() }
-                if (of.renaming) LaunchedEffect(Unit) { fr.requestFocus() }
-                Box(Modifier.glass(14.dp, GlassKind.Regular).padding(horizontal = 14.dp, vertical = 4.dp)) {
-                    BasicTextField(
-                        text,
-                        onValueChange = { text = it; folder!!.name = it.ifBlank { tr("Folder") }; l.store.save() },
-                        textStyle = Ios.title1.copy(color = Color.White, fontSize = 34.sp * sc),
-                        singleLine = true,
-                        cursorBrush = SolidColor(Color.White),
-                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
-                        keyboardActions = KeyboardActions(onDone = { l.activity.hideKeyboard() }),
-                        modifier = Modifier.focusRequester(fr),
-                    )
+        // title: large, left-aligned over the panel. In edit mode (or after touching and holding the
+        // name) it becomes the iOS 26 rename field: a wide glass capsule with a clear button.
+        val editable = folder != null && (of.renaming || l.editMode)
+        if (editable) {
+            val pillH = 63.dp * sc
+            // cursor at the end of the name, like iOS
+            var text by remember(folder) { mutableStateOf(androidx.compose.ui.text.input.TextFieldValue(folder!!.name, androidx.compose.ui.text.TextRange(folder.name.length))) }
+            val fr = remember { FocusRequester() }
+            if (of.renaming) LaunchedEffect(Unit) { fr.requestFocus() }
+            val setName = { v: androidx.compose.ui.text.input.TextFieldValue -> text = v; folder!!.name = v.text.ifBlank { tr("Folder") }; l.store.save() }
+            Row(
+                Modifier
+                    .offset(panelLeft - 8.dp * sc, panelTop - 17.dp * sc - pillH)
+                    .size(panelW + 16.dp * sc, pillH)
+                    .graphicsLayer { alpha = prog.value.coerceIn(0f, 1f) }
+                    .glass(pillH, GlassKind.Regular)
+                    .padding(start = 31.dp * sc, end = 21.dp * sc),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                BasicTextField(
+                    text,
+                    onValueChange = { setName(it) },
+                    textStyle = Ios.title1.copy(color = Color.White, fontSize = 34.sp * sc, fontWeight = FontWeight.Bold),
+                    singleLine = true,
+                    cursorBrush = SolidColor(Ios.blue),
+                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                    keyboardActions = KeyboardActions(onDone = { l.activity.hideKeyboard() }),
+                    modifier = Modifier.weight(1f).focusRequester(fr),
+                )
+                if (text.text.isNotEmpty()) {
+                    Spacer(Modifier.width(8.dp * sc))
+                    Box(
+                        Modifier
+                            .size(20.dp * sc)
+                            .background(Color.White.copy(alpha = 0.72f), CircleShape)
+                            .tapOnly { setName(androidx.compose.ui.text.input.TextFieldValue("")) },
+                        contentAlignment = Alignment.Center,
+                    ) { Glyph(G.Close, Color(0xFF3A3A3C), 10.dp * sc, stroke = 3f) }
                 }
-            } else {
-                BasicText(of.title, style = Ios.title1.copy(color = Color.White, fontSize = 34.sp * sc, shadow = Ios.iconLabel.shadow), maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+        } else {
+            Box(
+                Modifier
+                    .offset(panelLeft + 18.dp * sc, panelTop - 76.dp * sc)
+                    .width(panelW - 18.dp * sc)
+                    .height(56.dp * sc)
+                    .graphicsLayer { alpha = prog.value.coerceIn(0f, 1f) },
+                contentAlignment = Alignment.CenterStart,
+            ) {
+                BasicText(
+                    of.title,
+                    Modifier.pointerInput(folder) {
+                        // touch and hold the name to rename the folder (enters edit mode, like iOS)
+                        detectTapGestures(onLongPress = {
+                            if (folder != null) { l.activity.haptic(); l.enterEdit(); l.openFolder = of.copy(renaming = true) }
+                        })
+                    },
+                    style = Ios.title1.copy(color = Color.White, fontSize = 34.sp * sc, shadow = Ios.iconLabel.shadow),
+                    maxLines = 1, overflow = TextOverflow.Ellipsis,
+                )
             }
         }
 
@@ -416,6 +460,55 @@ private fun FolderOverlay(l: Launcher, m: GridMetrics) {
     }
 }
 
+/**
+ * An App Library category opened from its small-icon cluster (iOS 26): no panel, just the large
+ * title and every app of the category on the Home Screen grid over the blurred library.
+ */
+@Composable
+private fun CategoryView(l: Launcher, m: GridMetrics, of: OpenFolder, prog: () -> Float) {
+    val apps = of.apps.orEmpty()
+    val sc = m.scale
+    val left = m.hPad + (m.colW - m.icon) / 2
+    Box(
+        Modifier
+            .fillMaxSize()
+            .graphicsLayer {
+                val p = prog()
+                alpha = p.coerceIn(0f, 1f)
+                val s = lerp(0.92f, 1f, p)
+                scaleX = s; scaleY = s
+            }
+            .background(Color.Black.copy(alpha = 0.25f)),
+    ) {
+        androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxSize()) {
+            Column(
+                Modifier
+                    .fillMaxSize()
+                    .pointerInput(Unit) { detectTapGestures { l.openFolder = null } }
+                    .verticalScroll(rememberScrollState())
+                    .heightIn(min = maxHeight)
+                    .padding(top = m.topInset + 24.dp, bottom = 40.dp),
+                verticalArrangement = Arrangement.Center,
+            ) {
+                BasicText(
+                    of.title,
+                    Modifier.padding(start = left, end = left),
+                    style = Ios.title1.copy(color = Color.White, fontSize = 34.sp * sc, lineHeight = 41.sp * sc, fontWeight = FontWeight.Bold),
+                    maxLines = 3, overflow = TextOverflow.Ellipsis,
+                )
+                Spacer(Modifier.height(24.dp * sc))
+                apps.chunked(com.fruitlauncher.data.GRID_COLS).forEach { row ->
+                    Row(Modifier.padding(start = m.hPad).height(m.rowH)) {
+                        row.forEach { key ->
+                            androidx.compose.runtime.key(key.flat()) { FolderAppIcon(l, m, key, null, m.colW, Modifier) }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
 @Composable
 private fun FolderAppIcon(l: Launcher, m: GridMetrics, key: AppKey, folder: FolderItem?, cellW: Dp, modifier: Modifier) {
     val app = l.app(key)
@@ -453,6 +546,7 @@ private fun FolderAppIcon(l: Launcher, m: GridMetrics, key: AppKey, folder: Fold
                 pressed = pressed.value,
             )
             if (badge > 0 && !l.editMode) NotificationBadge(badge, Modifier.align(Alignment.TopEnd).offset(8.dp, (-8).dp))
+            if (l.editMode && folder != null && !hidden) MinusBadge({ l.askRemoveFromFolder(folder, key) }, Modifier.align(Alignment.TopStart).offset((-10).dp, (-10).dp))
         }
         Spacer(Modifier.height(5.dp))
         IconLabel(app?.label ?: "", cellW - 4.dp, Modifier.graphicsLayer { alpha = if (hidden) 0f else 1f })

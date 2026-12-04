@@ -131,7 +131,7 @@ class DragController(private val l: Launcher) {
             return
         }
         val page = l.dropPage(dragged) ?: run { clearFolderHover(); return }
-        hoverGrid(p, page, m, dragged)
+        hoverGrid(p, page, if (page === l.store.today) m.today() else m, dragged)
     }
 
     private fun hoverGrid(p: Offset, page: PageModel, m: GridMetrics, dragged: HomeItem) {
@@ -273,10 +273,16 @@ class DragController(private val l: Launcher) {
     }
 
     private fun handleEdge(p: Offset) {
-        val edge = 20 * density
+        // turn the page when the finger is near an edge, or when a dragged icon touches it
+        // (iOS-like; the old 20dp finger-only zone made it hard to reach)
+        val zone = 24 * density
+        val w = l.glass.screenW
+        val icon = item !is WidgetItem
+        val left = p.x - grab.x
+        val right = left + visualSize.width
         val dir = when {
-            p.x < edge -> -1
-            p.x > l.glass.screenW - edge -> 1
+            p.x < zone || (icon && left < 12 * density) -> -1
+            p.x > w - zone || (icon && right > w - 12 * density) -> 1
             else -> 0
         }
         if (dir == 0) { edgeJob?.cancel(); edgeJob = null; edgeDir = 0; return }
@@ -284,8 +290,10 @@ class DragController(private val l: Launcher) {
         edgeDir = dir
         edgeJob?.cancel()
         edgeJob = l.uiScope.launch {
+            var first = true
             while (true) {
-                delay(650)
+                delay(if (first) 380 else 750)
+                first = false
                 val pager = l.pager ?: break
                 val cur = pager.currentPage
                 val firstHome = l.todayOffset

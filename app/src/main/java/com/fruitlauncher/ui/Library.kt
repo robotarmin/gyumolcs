@@ -473,7 +473,7 @@ fun TodayPage(l: Launcher, m: GridMetrics) {
             .verticalScroll(rememberScrollState())
             .padding(top = top, bottom = nav + 40.dp),
     ) {
-        PageGrid(l, l.store.today, m)
+        PageGrid(l, l.store.today, m.today())
         if (l.store.today.items.isEmpty() && !l.editMode) {
             BasicText(
                 tr("Touch and hold to add widgets"),

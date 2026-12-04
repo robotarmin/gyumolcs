@@ -102,7 +102,7 @@ object I18n {
         "Social" to "Közösségi",
         "Entertainment" to "Szórakozás",
         "Creativity" to "Kreativitás",
-        "Productivity & Finance" to "Hatékonyság és pénzügy",
+        "Productivity & Finance" to "Hatékonyság, pénzügy",
         "Productivity" to "Hatékonyság",
         "Information & Reading" to "Információ és olvasás",
         "Travel" to "Utazás",

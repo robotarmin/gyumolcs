@@ -64,6 +64,8 @@ data class GridMetrics(
     val showLabels: Boolean,
     val topInset: Dp,
     val scale: Float = 1f,
+    /** Vertical gap between widgets; null = Home Screen layout (room for a label under each widget). */
+    val vGap: Dp? = null,
 ) {
     val labelH: Dp get() = if (showLabels) 15.dp else 0.dp
     val iconTop: Dp get() = ((rowH - icon - labelH - (if (showLabels) 5.dp else 0.dp)) / 2).coerceAtLeast(0.dp)
@@ -76,10 +78,19 @@ data class GridMetrics(
     fun cellOffset(c: Cell) = DpOffset(hPad + colW * c.x, rowH * c.y)
 
     /** 2×2 → 155pt, 4×2 → 329×155pt, 4×4 → 329×345pt (iOS widget sizes, scaled to this grid). */
-    fun widgetSize(sx: Int, sy: Int) = DpSize(colW * (sx - 0.2245f), rowH * (sy - 0.375f))
+    fun widgetSize(sx: Int, sy: Int) = DpSize(colW * (sx - 0.2245f), rowH * sy - (vGap ?: rowH * 0.375f))
 
     /** Offset of the widget's visual box within its block of cells. */
-    fun widgetInset() = DpOffset(colW * 0.11225f, rowH * 0.139f)
+    fun widgetInset() = DpOffset(colW * 0.11225f, vGap?.div(2) ?: (rowH * 0.139f))
+
+    /**
+     * iOS Today view: same widget sizes, but no titles, so rows are packed with the same gap
+     * vertically as horizontally.
+     */
+    fun today(): GridMetrics {
+        val gap = colW * 0.2245f
+        return copy(rowH = (rowH * 1.625f + gap) / 2, vGap = gap, showLabels = false)
+    }
 }
 
 enum class Sheet { Settings, Customize, AddWidget, EditPages, Wallpaper }
@@ -430,6 +441,34 @@ class Launcher(val activity: MainActivity, val scope: CoroutineScope) {
                 listOf(AlertButton(tr("Remove"), destructive = true) { removeWidget(item) }, AlertButton(tr("Cancel"))),
             )
         }
+    }
+
+    /** Minus button on an app inside an open folder (iOS: the app goes back to the App Library). */
+    fun askRemoveFromFolder(folder: com.fruitlauncher.data.FolderItem, key: AppKey) {
+        val app = app(key)
+        alert = AlertSpec(
+            trf("Remove “%s”?", app?.label ?: tr("App")),
+            tr("Removing from Home Screen will keep the app in your App Library."),
+            listOfNotNull(
+                AlertButton(tr("Remove from Home Screen")) {
+                    folder.apps.remove(key)
+                    when (folder.apps.size) {
+                        0 -> { store.remove(folder.id); openFolder = null }
+                        // a folder with one app left turns back into that app, as on iOS
+                        1 -> {
+                            store.findContainer(folder.id)?.let { c ->
+                                val i = c.indexOfFirst { it.id == folder.id }
+                                if (i >= 0) c[i] = AppItem(com.fruitlauncher.data.newId(), folder.apps.first())
+                            }
+                            openFolder = null
+                        }
+                    }
+                    store.save()
+                },
+                app?.let { AlertButton(tr("Delete App"), destructive = true) { repo.uninstall(it) } },
+                AlertButton(tr("Cancel")),
+            ),
+        )
     }
 
     fun askDelete(app: AppInfo) {

@@ -126,6 +126,8 @@ fun LauncherRoot(l: Launcher) {
             SideEffect { l.pager = pager; l.uiScope = uiScope }
 
             val blur = animateFloatAsState(if (l.blurHome) 1f else 0f, tween(260), label = "blur")
+            // an App Library category hides the library under a heavier blur (iOS 26)
+            val deepBlur = animateFloatAsState(if (l.openFolder?.let { it.folder == null } == true) 1f else 0f, tween(260), label = "deep")
             LaunchedEffect(pager) {
                 snapshotFlow {
                     val homeBlur = if (l.wallDraft?.blur ?: l.settings.blurHomeWallpaper) 1f else 0f
@@ -190,7 +192,7 @@ fun LauncherRoot(l: Launcher) {
                                 alpha = pagesHide
                                 val b = blur.value
                                 if (b > 0.01f) {
-                                    val r = with(density) { 22.dp.toPx() } * b
+                                    val r = with(density) { (22.dp + 26.dp * deepBlur.value).toPx() } * b
                                     renderEffect = BlurEffect(r, r, TileMode.Decal)
                                     val s = 1f - 0.05f * b
                                     scaleX = s; scaleY = s
@@ -208,7 +210,8 @@ fun LauncherRoot(l: Launcher) {
                 }
             }
 
-            Overlays(l, m)
+            // folders and categories show their icons jiggling in edit mode too
+            CompositionLocalProvider(LocalJiggle provides jiggle) { Overlays(l, m) }
             DragLayer(l, m)
         }
         }
