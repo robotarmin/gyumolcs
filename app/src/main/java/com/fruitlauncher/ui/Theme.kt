@@ -53,6 +53,7 @@ object Ios {
     )
     val body = TextStyle(fontFamily = Inter, fontSize = 16.sp, fontWeight = FontWeight.Normal, letterSpacing = (-0.2).sp)
     val bodyMedium = body.copy(fontWeight = FontWeight.Medium)
+    val subhead = TextStyle(fontFamily = Inter, fontSize = 15.sp, fontWeight = FontWeight.Normal, letterSpacing = (-0.15).sp)
     val callout = TextStyle(fontFamily = Inter, fontSize = 15.sp, fontWeight = FontWeight.Normal, letterSpacing = (-0.15).sp)
     val footnote = TextStyle(fontFamily = Inter, fontSize = 13.sp, fontWeight = FontWeight.Normal, letterSpacing = (-0.05).sp)
     val caption = TextStyle(fontFamily = Inter, fontSize = 12.sp, fontWeight = FontWeight.Medium)
@@ -62,7 +63,7 @@ object Ios {
 }
 
 /** Small set of SF-Symbol-like line glyphs, drawn on a 24-unit grid. */
-enum class G { Search, Close, Plus, Minus, Info, Grid, Trash, Pencil, Check, Chevron, Arrow, Sun, Moon, Cloud, Rain, Snow, Bolt, Mic, Brush, Photo, Pages, Gear, Widget, Home, Share, Lock, Back }
+enum class G { Search, Close, Plus, Minus, Info, Grid, Trash, Pencil, Check, Chevron, Arrow, Sun, Moon, Cloud, Rain, Snow, Bolt, Mic, Brush, Photo, Pages, Gear, Widget, Home, Share, Lock, Back, WApp, WSmall, WMedium, WLarge, IconSize, Compose, MinusCircle, Drop }
 
 @Composable
 fun Glyph(g: G, tint: Color, size: Dp = 20.dp, stroke: Float = 1.9f, modifier: Modifier = Modifier) {
@@ -115,6 +116,7 @@ fun DrawScope.drawGlyph(g: G, tint: Color, strokeW: Float = 1.9f) {
         }
         G.Snow -> { line(12f, 3f, 12f, 21f); line(4.2f, 7.5f, 19.8f, 16.5f); line(4.2f, 16.5f, 19.8f, 7.5f) }
         G.Bolt -> path({ m(13.5f, 2.5f); l(5f, 13.5f); l(11.5f, 13.5f); l(10.5f, 21.5f); l(19f, 10.5f); l(12.5f, 10.5f); close() }, fill = true)
+        G.Drop -> path({ m(12f, 3f); q(5.5f, 10.5f, 5.5f, 14.5f); q(5.5f, 21f, 12f, 21f); q(18.5f, 21f, 18.5f, 14.5f); q(18.5f, 10.5f, 12f, 3f); close() }, fill = true)
         G.Mic -> { rrect(9f, 3f, 6f, 11f, 3f); path({ m(5.5f, 11f); q(5.5f, 17.5f, 12f, 17.5f); q(18.5f, 17.5f, 18.5f, 11f) }); line(12f, 17.5f, 12f, 21f) }
         G.Brush -> { path({ m(19.5f, 4.5f); l(11f, 13f) }); path({ m(10.5f, 13.5f); q(7f, 13f, 6.5f, 16.5f); q(6.2f, 19f, 4f, 19.5f); q(10f, 21.5f, 12f, 17f); q(12.5f, 15.2f, 10.5f, 13.5f); close() }, fill = true) }
         G.Photo -> { rrect(3f, 5f, 18f, 14f, 3f); path({ m(3.5f, 16.5f); l(9f, 11f); l(13f, 15f); l(15.5f, 12.5f); l(20.5f, 17.5f) }); circle(16f, 9f, 1.4f, fill = true) }
@@ -130,6 +132,14 @@ fun DrawScope.drawGlyph(g: G, tint: Color, strokeW: Float = 1.9f) {
         G.Widget -> { rrect(3.5f, 3.5f, 7.5f, 7.5f, 2f); rrect(13f, 3.5f, 7.5f, 7.5f, 3.75f); rrect(3.5f, 13f, 17f, 7.5f, 2f) }
         G.Home -> path({ m(4f, 11f); l(12f, 4f); l(20f, 11f); m(6.5f, 9.5f); l(6.5f, 20f); l(17.5f, 20f); l(17.5f, 9.5f) })
         G.Share -> { path({ m(8f, 7.5f); l(12f, 3.5f); l(16f, 7.5f) }); line(12f, 3.5f, 12f, 14.5f); path({ m(8.5f, 10.5f); l(5.5f, 10.5f); l(5.5f, 20.5f); l(18.5f, 20.5f); l(18.5f, 10.5f); l(15.5f, 10.5f) }) }
+        // widget size picker (context menu) and icon size toggle (Customize)
+        G.WApp -> { rrect(4f, 4f, 7f, 7f, 2f, fill = true); rrect(13f, 4f, 7f, 7f, 2f, fill = true); rrect(4f, 13f, 7f, 7f, 2f, fill = true); rrect(13f, 13f, 7f, 7f, 2f, fill = true) }
+        G.WSmall -> { rrect(5f, 5f, 14f, 14f, 3.5f); rrect(7.5f, 7.5f, 4f, 4f, 1f, fill = true) }
+        G.WMedium -> { rrect(1.5f, 7f, 21f, 10f, 3f); rrect(4f, 9.5f, 4f, 4f, 1f, fill = true); line(4f, 15f, 15f, 15f) }
+        G.WLarge -> { rrect(4f, 2f, 16f, 20f, 3.5f); rrect(6.5f, 4.5f, 4f, 4f, 1f, fill = true); line(6.5f, 13.5f, 17.5f, 13.5f); line(6.5f, 16.5f, 17.5f, 16.5f); line(6.5f, 19f, 13f, 19f) }
+        G.IconSize -> { rrect(2.5f, 13f, 7.5f, 7.5f, 2.2f, fill = true); rrect(11.5f, 3.5f, 10f, 10f, 3f) }
+        G.Compose -> { path({ m(12.5f, 4.5f); l(6.5f, 4.5f); q(4f, 4.5f, 4f, 7f); l(4f, 17.5f); q(4f, 20f, 6.5f, 20f); l(17f, 20f); q(19.5f, 20f, 19.5f, 17.5f); l(19.5f, 11.5f) }); path({ m(18f, 3.5f); l(20.5f, 6f); l(12.5f, 14f); l(9.5f, 14.5f); l(10f, 11.5f); close() }) }
+        G.MinusCircle -> { circle(12f, 12f, 9f); line(7.8f, 12f, 16.2f, 12f) }
         G.Lock -> { rrect(5f, 10.5f, 14f, 10f, 2.5f, fill = true); path({ m(8f, 10.5f); l(8f, 7.5f); q(8f, 3.5f, 12f, 3.5f); q(16f, 3.5f, 16f, 7.5f); l(16f, 10.5f) }) }
     }
 }

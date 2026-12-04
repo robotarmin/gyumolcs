@@ -40,7 +40,7 @@ object Squircle {
     /** Rounded rect whose corners blend smoothly into the straight edges ("corner smoothing"). */
     fun smoothRect(w: Float, h: Float, radius: Float, x: Float = 0f, y: Float = 0f): Path {
         val p = Path()
-        val ext = min(radius * 1.45f, min(w, h) / 2f).coerceAtLeast(0.01f)
+        val ext = min(radius * 1.528f, min(w, h) / 2f).coerceAtLeast(0.01f)
         val n = 3.6
         val e = 2.0 / n
         val seg = 14

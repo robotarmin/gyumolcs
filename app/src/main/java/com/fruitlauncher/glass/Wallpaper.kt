@@ -1,29 +1,27 @@
 package com.fruitlauncher.glass
 
+import android.app.WallpaperManager
 import android.content.Context
+import android.graphics.drawable.BitmapDrawable
+import android.graphics.drawable.Drawable
+import android.os.Environment
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
-import android.graphics.BlurMaskFilter
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.LinearGradient
-import android.graphics.Matrix
 import android.graphics.Paint
-import android.graphics.Path
-import android.graphics.RadialGradient
 import android.graphics.Rect
 import android.graphics.RectF
 import android.graphics.Shader
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
-import java.io.File
 import kotlin.math.max
 import kotlin.math.min
-import kotlin.random.Random
 
 /**
- * Wallpaper drawn by the launcher itself. Owning the pixels lets every glass element sample a
- * pre-blurred copy (computed once) instead of blurring the screen every frame.
+ * Copy of the wallpaper the system shows behind the launcher. Owning the pixels lets every glass
+ * element sample a pre-blurred copy (computed once) instead of blurring the screen every frame.
  */
 class WallpaperBitmaps(
     val sharp: ImageBitmap,
@@ -36,52 +34,91 @@ class WallpaperBitmaps(
     val luminance: Float,
 )
 
-data class WallpaperPreset(val id: String, val name: String, val bg: IntArray, val folds: IntArray, val glow: Int)
-
 object Wallpapers {
 
-    val presets = listOf(
-        WallpaperPreset(
-            "silk", "Silk",
-            intArrayOf(0xFFE9E2DA.toInt(), 0xFFA8978A.toInt(), 0xFF4A3D35.toInt()),
-            intArrayOf(0xFFF7F2EC.toInt(), 0xFF8C7A6C.toInt(), 0xFFD8CCC0.toInt(), 0xFF3A302A.toInt(), 0xFFEFE6DC.toInt()),
-            0xFFFFFFFF.toInt(),
-        ),
-        WallpaperPreset(
-            "dusk", "Dusk",
-            intArrayOf(0xFF7C6BD6.toInt(), 0xFFC46FB8.toInt(), 0xFFF2A07B.toInt()),
-            intArrayOf(0xFFB79CF2.toInt(), 0xFFF08DB8.toInt(), 0xFF6A5AD0.toInt(), 0xFFFFC09A.toInt(), 0xFF9B7DE8.toInt()),
-            0xFFFFE3F0.toInt(),
-        ),
-        WallpaperPreset(
-            "ocean", "Ocean",
-            intArrayOf(0xFF8FD3F4.toInt(), 0xFF2F7FD6.toInt(), 0xFF0B2A6B.toInt()),
-            intArrayOf(0xFFBDE7FF.toInt(), 0xFF1F6FD0.toInt(), 0xFF5FB6F2.toInt(), 0xFF0A2E7A.toInt(), 0xFF9AD8FF.toInt()),
-            0xFFE6F7FF.toInt(),
-        ),
-        WallpaperPreset(
-            "meadow", "Meadow",
-            intArrayOf(0xFFD9F2C4.toInt(), 0xFF5FB07A.toInt(), 0xFF14513F.toInt()),
-            intArrayOf(0xFFE8FFD5.toInt(), 0xFF3E9A6A.toInt(), 0xFFA6E0A0.toInt(), 0xFF0E3E33.toInt(), 0xFFCFF5B8.toInt()),
-            0xFFF4FFE8.toInt(),
-        ),
-        WallpaperPreset(
-            "graphite", "Graphite",
-            intArrayOf(0xFF4A4A50.toInt(), 0xFF1E1E22.toInt(), 0xFF050506.toInt()),
-            intArrayOf(0xFF6E6E76.toInt(), 0xFF141418.toInt(), 0xFF3A3A40.toInt(), 0xFF000000.toInt(), 0xFF8A8A92.toInt()),
-            0xFFB0B0BA.toInt(),
-        ),
-    )
+    /** True when the system wallpaper pixels can be read (needs All files access on Android 13+). */
+    fun canReadSystem(): Boolean = Environment.isExternalStorageManager()
 
-    fun customFile(ctx: Context) = File(ctx.filesDir, "wallpaper.jpg")
-
-    fun load(ctx: Context, presetId: String, useCustom: Boolean, w: Int, h: Int): WallpaperBitmaps {
-        val src = (if (useCustom) decodeCustom(customFile(ctx), w, h) else null)
-            ?: generate(presets.firstOrNull { it.id == presetId } ?: presets[0], w, h)
-        return prepare(src)
+    /**
+     * The current system (home) wallpaper, centre-cropped to the screen the way the system
+     * image wallpaper draws it. Null for live wallpapers or without permission.
+     */
+    fun loadSystem(ctx: Context, w: Int, h: Int): Bitmap? {
+        val wm = WallpaperManager.getInstance(ctx)
+        if (wm.wallpaperInfo != null) return null
+        if (!canReadSystem()) return null
+        val raw = runCatching { decodeSystemFile(wm, w, h) }.getOrNull()
+            ?: runCatching { (wm.getDrawable(WallpaperManager.FLAG_SYSTEM) ?: wm.drawable)?.let(::drawableToBitmap) }.getOrNull()
+            ?: return null
+        return centerCrop(raw, w, h)
     }
 
-    fun prepare(sharp: Bitmap): WallpaperBitmaps {
+    private fun decodeSystemFile(wm: WallpaperManager, w: Int, h: Int): Bitmap? {
+        val pfd = wm.getWallpaperFile(WallpaperManager.FLAG_SYSTEM) ?: return null
+        return pfd.use {
+            val fd = it.fileDescriptor
+            val o = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            BitmapFactory.decodeFileDescriptor(fd, null, o)
+            var sample = 1
+            while (o.outWidth / (sample * 2) >= w && o.outHeight / (sample * 2) >= h) sample *= 2
+            android.system.Os.lseek(fd, 0, android.system.OsConstants.SEEK_SET)
+            BitmapFactory.decodeFileDescriptor(fd, null, BitmapFactory.Options().apply { inSampleSize = sample })
+        }
+    }
+
+    private fun drawableToBitmap(d: Drawable): Bitmap {
+        if (d is BitmapDrawable && d.bitmap != null) return d.bitmap
+        val bw = d.intrinsicWidth.coerceAtLeast(1)
+        val bh = d.intrinsicHeight.coerceAtLeast(1)
+        return Bitmap.createBitmap(bw, bh, Bitmap.Config.ARGB_8888).also {
+            d.setBounds(0, 0, bw, bh); d.draw(Canvas(it))
+        }
+    }
+
+    /**
+     * Stand-in used when the wallpaper pixels can't be read (live wallpaper / no permission):
+     * a soft gradient from the wallpaper's colours, which need no permission.
+     */
+    fun fromSystemColors(ctx: Context, w: Int, h: Int): Bitmap {
+        val c = runCatching { WallpaperManager.getInstance(ctx).getWallpaperColors(WallpaperManager.FLAG_SYSTEM) }.getOrNull()
+        val a = c?.primaryColor?.toArgb() ?: 0xFF2C2C2E.toInt()
+        val b = c?.secondaryColor?.toArgb() ?: a
+        val t = c?.tertiaryColor?.toArgb() ?: b
+        return gradientBitmap(intArrayOf(b, a, t), w, h)
+    }
+
+    private fun gradientBitmap(colors: IntArray, w: Int, h: Int): Bitmap {
+        val bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+        val p = Paint(Paint.DITHER_FLAG).apply {
+            shader = LinearGradient(0f, 0f, 0f, h.toFloat(), colors, null, Shader.TileMode.CLAMP)
+        }
+        Canvas(bmp).drawRect(0f, 0f, w.toFloat(), h.toFloat(), p)
+        return bmp
+    }
+
+    /** Decode any image (picked photo), centre-cropped to the screen. */
+    fun decodeUri(ctx: Context, uri: android.net.Uri, w: Int, h: Int): Bitmap? = runCatching {
+        val o = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        ctx.contentResolver.openInputStream(uri)!!.use { BitmapFactory.decodeStream(it, null, o) }
+        var sample = 1
+        while (o.outWidth / (sample * 2) >= w && o.outHeight / (sample * 2) >= h) sample *= 2
+        val raw = ctx.contentResolver.openInputStream(uri)!!.use {
+            BitmapFactory.decodeStream(it, null, BitmapFactory.Options().apply { inSampleSize = sample })
+        } ?: return null
+        centerCrop(raw, w, h)
+    }.getOrNull()
+
+    /**
+     * The system image wallpaper is drawn this much larger than a plain centre-crop while the
+     * launcher is showing (its own wallpaper zoom, also used on the lock screen; 1.067 measured on a
+     * LineageOS-based Android 16 phone). Launcher-side copies use the same zoom so the glass lines up
+     * and nothing jumps when the system takes over. Adjustable in Launcher Settings.
+     */
+    @Volatile var zoom = 1.067f
+
+    /** Screen-sized bitmap → what the launcher draws/samples (zoomed like the system). */
+    fun prepare(src: Bitmap): WallpaperBitmaps {
+        val sharp = zoomCenter(src, zoom)
         val sw = max(24, sharp.width / 8)
         val sh = max(24, sharp.height / 8)
         val small = Bitmap.createScaledBitmap(sharp, sw, sh, true).copy(Bitmap.Config.ARGB_8888, true)
@@ -96,17 +133,31 @@ object Wallpapers {
         )
     }
 
-    /** Decode a user photo, centre-cropped to the screen aspect ratio. */
-    private fun decodeCustom(f: File, w: Int, h: Int): Bitmap? {
-        if (!f.exists()) return null
-        return runCatching {
-            val o = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-            BitmapFactory.decodeFile(f.path, o)
-            var sample = 1
-            while (o.outWidth / (sample * 2) >= w && o.outHeight / (sample * 2) >= h) sample *= 2
-            val raw = BitmapFactory.decodeFile(f.path, BitmapFactory.Options().apply { inSampleSize = sample }) ?: return null
-            centerCrop(raw, w, h)
-        }.getOrNull()
+    private fun cacheFile(ctx: Context) = java.io.File(ctx.cacheDir, "wallpaper_blur.png")
+    private fun cacheIdFile(ctx: Context) = java.io.File(ctx.cacheDir, "wallpaper_blur.id")
+
+    /** Keeps the small blurred copy on disk, so a cold start shows the right blur at once. */
+    fun saveCache(ctx: Context, id: Int, wp: WallpaperBitmaps) = runCatching {
+        cacheFile(ctx).outputStream().use { wp.blurredSmall.compress(Bitmap.CompressFormat.PNG, 100, it) }
+        cacheIdFile(ctx).writeText("$id:$zoom")
+    }
+
+    /** Cached blur for wallpaper [id], or null. Its "sharp" image is the small copy until the full load finishes. */
+    fun loadCache(ctx: Context, id: Int): WallpaperBitmaps? = runCatching {
+        if (cacheIdFile(ctx).readText().trim() != "$id:$zoom") return null
+        val small = BitmapFactory.decodeFile(cacheFile(ctx).path)?.copy(Bitmap.Config.ARGB_8888, true) ?: return null
+        WallpaperBitmaps(small.asImageBitmap(), small, small.asImageBitmap(), small.width, small.height, averageLuma(small))
+    }.getOrNull()
+
+    private fun zoomCenter(src: Bitmap, z: Float): Bitmap {
+        if (z <= 1.001f) return src
+        val cw = (src.width / z).toInt()
+        val ch = (src.height / z).toInt()
+        val x = (src.width - cw) / 2
+        val y = (src.height - ch) / 2
+        val out = Bitmap.createBitmap(src.width, src.height, Bitmap.Config.ARGB_8888)
+        Canvas(out).drawBitmap(src, Rect(x, y, x + cw, y + ch), RectF(0f, 0f, src.width.toFloat(), src.height.toFloat()), Paint(Paint.FILTER_BITMAP_FLAG))
+        return out
     }
 
     fun centerCrop(src: Bitmap, w: Int, h: Int): Bitmap {
@@ -119,84 +170,6 @@ object Wallpapers {
         Canvas(out).drawBitmap(src, Rect(x, y, x + cw, y + ch), RectF(0f, 0f, w.toFloat(), h.toFloat()), Paint(Paint.FILTER_BITMAP_FLAG))
         return out
     }
-
-    /** Procedural "liquid silk" wallpaper: soft gradient with smooth, lit folds. */
-    fun generate(p: WallpaperPreset, w: Int, h: Int, seed: Int = p.id.hashCode()): Bitmap {
-        // Render at half resolution; the content is soft so upscaling is invisible.
-        val rw = max(64, w / 2)
-        val rh = max(64, h / 2)
-        val bmp = Bitmap.createBitmap(rw, rh, Bitmap.Config.ARGB_8888)
-        val c = Canvas(bmp)
-        val rnd = Random(seed)
-        val fw = rw.toFloat()
-        val fh = rh.toFloat()
-
-        val bg = Paint().apply {
-            shader = LinearGradient(0f, 0f, fw * 0.3f, fh, p.bg, floatArrayOf(0f, 0.55f, 1f), Shader.TileMode.CLAMP)
-        }
-        c.drawRect(0f, 0f, fw, fh, bg)
-
-        val glow = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            shader = RadialGradient(fw * 0.25f, fh * 0.18f, fw * 0.9f, intArrayOf(withAlpha(p.glow, 150), withAlpha(p.glow, 0)), null, Shader.TileMode.CLAMP)
-        }
-        c.drawRect(0f, 0f, fw, fh, glow)
-
-        val folds = p.folds
-        for (k in folds.indices) {
-            val y0 = fh * (0.12f + 0.17f * k + rnd.nextFloat() * 0.06f)
-            val amp = fh * (0.12f + rnd.nextFloat() * 0.22f)
-            val path = Path().apply {
-                moveTo(-fw * 0.2f, y0 + amp * 0.3f)
-                cubicTo(
-                    fw * (0.15f + rnd.nextFloat() * 0.2f), y0 - amp,
-                    fw * (0.55f + rnd.nextFloat() * 0.2f), y0 + amp * (0.4f + rnd.nextFloat()),
-                    fw * 1.2f, y0 - amp * (rnd.nextFloat() - 0.3f),
-                )
-                lineTo(fw * 1.2f, fh * 1.3f)
-                lineTo(-fw * 0.2f, fh * 1.3f)
-                close()
-            }
-            val col = folds[k]
-            val fill = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                shader = LinearGradient(
-                    0f, y0 - amp, fw * 0.2f, y0 + amp * 1.6f,
-                    intArrayOf(withAlpha(col, 235), withAlpha(col, 150), withAlpha(col, 0)),
-                    floatArrayOf(0f, 0.45f, 1f), Shader.TileMode.CLAMP,
-                )
-                maskFilter = BlurMaskFilter(fw * (0.012f + rnd.nextFloat() * 0.02f), BlurMaskFilter.Blur.NORMAL)
-            }
-            c.drawPath(path, fill)
-            // Specular rim along the fold edge (gives the satin look)
-            val rim = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                style = Paint.Style.STROKE
-                strokeWidth = fw * 0.012f
-                color = withAlpha(p.glow, 90 + rnd.nextInt(80))
-                maskFilter = BlurMaskFilter(fw * 0.01f, BlurMaskFilter.Blur.NORMAL)
-            }
-            val rimPath = Path().apply {
-                moveTo(-fw * 0.2f, y0 + amp * 0.3f)
-                // same curve, slightly offset
-                val m = Matrix().apply { setTranslate(0f, fh * 0.004f) }
-                addPath(path, m)
-            }
-            c.save()
-            c.clipRect(0f, 0f, fw, fh)
-            c.drawPath(rimPath, rim)
-            c.restore()
-        }
-
-        // gentle vignette
-        val vig = Paint().apply {
-            shader = RadialGradient(fw / 2, fh * 0.45f, max(fw, fh) * 0.8f, intArrayOf(0, 0x40000000), floatArrayOf(0.55f, 1f), Shader.TileMode.CLAMP)
-        }
-        c.drawRect(0f, 0f, fw, fh, vig)
-
-        val out = Bitmap.createScaledBitmap(bmp, w, h, true)
-        bmp.recycle()
-        return out
-    }
-
-    private fun withAlpha(c: Int, a: Int) = Color.argb(a.coerceIn(0, 255), Color.red(c), Color.green(c), Color.blue(c))
 
     private fun averageLuma(b: Bitmap): Float {
         val px = IntArray(b.width * b.height)

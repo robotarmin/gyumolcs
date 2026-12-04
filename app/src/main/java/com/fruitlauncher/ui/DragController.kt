@@ -1,5 +1,6 @@
 package com.fruitlauncher.ui
 
+import com.fruitlauncher.tr
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -108,7 +109,14 @@ class DragController(private val l: Launcher) {
             }
             val key = (dragged as AppItem).key
             src.apps.remove(key)
-            if (src.apps.isEmpty()) l.store.remove(src.id)
+            when (src.apps.size) {
+                0 -> l.store.remove(src.id)
+                // a folder with one app left turns back into that app, as on iOS
+                1 -> l.store.findContainer(src.id)?.let { c ->
+                    val i = c.indexOfFirst { it.id == src.id }
+                    if (i >= 0) c[i] = AppItem(newId(), src.apps.first())
+                }
+            }
             l.openFolder = null
             folderSource = null
             dragged = AppItem(newId(), key)
@@ -134,11 +142,13 @@ class DragController(private val l: Launcher) {
         val rowH = m.rowH.value * d
         val hPad = m.hPad.value * d
         if (local.y < -rowH * 0.3f || local.y > rowH * page.rows) { clearFolderHover(); return }
-        // widgets are positioned by their top-left cell
+        // widgets are positioned by their top-left cell; apps by the centre of the dragged icon
+        // (not the finger), so dropping an icon onto another lands where it looks like it does
+        val iconCenter = p - grab + Offset(visualSize.width / 2f, visualSize.height / 2f) - gc.positionInWindow()
         val probe = if (dragged is WidgetItem) {
             val tl = p - grab - gc.positionInWindow()
             Offset(tl.x + colW / 2 - (colW - m.icon.value * d) / 2, tl.y + rowH / 2)
-        } else local
+        } else iconCenter
         val cx = ((probe.x - hPad) / colW).toInt().coerceIn(0, GRID_COLS - 1)
         val cy = (probe.y / rowH).toInt().coerceIn(0, page.rows - 1)
 
@@ -156,7 +166,7 @@ class DragController(private val l: Launcher) {
         if (hit != null && dragged is AppItem && (hit is AppItem || hit is FolderItem)) {
             val c = placement[hitIdx]!!
             val center = Offset(hPad + (c.x + 0.5f) * colW, c.y * rowH + (m.iconTop.value + m.icon.value / 2) * d)
-            if ((local - center).getDistance() < m.icon.value * d * 0.40f) {
+            if ((iconCenter - center).getDistance() < m.icon.value * d * 0.55f) {
                 requestFolderHover(hit.id); cancelMove(); return
             }
         }
@@ -169,7 +179,8 @@ class DragController(private val l: Launcher) {
                 items[i].id != dragged.id && c != null && c.y * GRID_COLS + c.x < cellIndex
             }
         }
-        requestMove(page to target) { performPageMove(page, target) }
+        // icons only make room after the drag rests a moment, so you can reach one to make a folder
+        requestMove(page to target, if (hit != null) 280L else 110L) { performPageMove(page, target) }
     }
 
     private fun performPageMove(page: PageModel, target: Int) {
@@ -197,7 +208,8 @@ class DragController(private val l: Launcher) {
             for (it in items) {
                 if (it.id == dragged.id || it is WidgetItem) continue
                 val b = itemCoords[it.id]?.takeIf { c -> c.isAttached }?.boundsInWindow() ?: continue
-                if ((p - b.center).getDistance() < b.width * 0.40f) { requestFolderHover(it.id); cancelMove(); return }
+                val c = p - grab + Offset(visualSize.width / 2f, visualSize.height / 2f)
+                if ((c - b.center).getDistance() < b.width * 0.55f) { requestFolderHover(it.id); cancelMove(); return }
             }
         }
         clearFolderHover()
@@ -205,7 +217,7 @@ class DragController(private val l: Launcher) {
         if (!inDock && items.size >= DOCK_MAX) return
         val n = items.size + if (inDock) 0 else 1
         val idx = ((p.x - dock.left) / (dock.width / n)).toInt().coerceIn(0, n - 1)
-        requestMove("dock" to idx) {
+        requestMove("dock" to idx, 220L) {
             val d = item ?: return@requestMove
             val cur = items.indexOfFirst { it.id == d.id }
             if (cur >= 0) {
@@ -230,12 +242,12 @@ class DragController(private val l: Launcher) {
         }
     }
 
-    private fun requestMove(key: Any, action: () -> Unit) {
+    private fun requestMove(key: Any, wait: Long = 110L, action: () -> Unit) {
         if (pendingMove == key && moveJob?.isActive == true) return
         moveJob?.cancel()
         pendingMove = key
         moveJob = l.uiScope.launch {
-            delay(110)
+            delay(wait)
             action()
             pendingMove = null
         }
@@ -250,7 +262,7 @@ class DragController(private val l: Launcher) {
         folderJob?.cancel()
         pendingFolder = id
         folderJob = l.uiScope.launch {
-            delay(320)
+            delay(260)
             folderTarget = id
             l.activity.haptic()
         }
@@ -296,8 +308,9 @@ class DragController(private val l: Launcher) {
     fun end() {
         val dragged = item ?: return
         edgeJob?.cancel(); moveJob?.cancel(); folderJob?.cancel()
+        // released right on top of an icon: make the folder even if the hover hadn't settled yet
+        val ft = folderTarget ?: pendingFolder
         pendingMove = null; pendingFolder = null
-        val ft = folderTarget
         if (folderSource == null && ft != null && dragged is AppItem) {
             val container = l.store.findContainer(ft)
             val target = container?.firstOrNull { it.id == ft }
@@ -341,11 +354,11 @@ class DragController(private val l: Launcher) {
         val cb = l.app(b)?.category
         val c = if (ca == cb) ca else ca ?: cb
         return when (c) {
-            null, Categories.OTHER -> "Folder"
-            Categories.PRODUCTIVITY -> "Productivity"
-            Categories.INFO -> "Reading"
-            Categories.SHOPPING -> "Shopping"
-            Categories.HEALTH -> "Health"
+            null, Categories.OTHER -> tr("Folder")
+            Categories.PRODUCTIVITY -> tr("Productivity")
+            Categories.INFO -> tr("Reading")
+            Categories.SHOPPING -> tr("Shopping")
+            Categories.HEALTH -> tr("Health")
             else -> c
         }
     }

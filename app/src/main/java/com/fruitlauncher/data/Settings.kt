@@ -23,6 +23,8 @@ class LauncherSettings(context: Context) {
     var tintSat by FloatPref("tint_sat", 0.75f)
     var largeIcons by BoolPref("large_icons", false)
     var appearance by EnumPref("appearance", Appearance.System, Appearance::valueOf)
+    /** "system", "en" or "hu" (see I18n). */
+    var language by StringPref("language", "system")
 
     /** iOS 27 Liquid Glass slider: 0 = clear … 1 = tinted. */
     var glassTint by FloatPref("glass_tint", 0.3f)
@@ -30,9 +32,13 @@ class LauncherSettings(context: Context) {
     var reduceTransparency by BoolPref("reduce_transparency", false)
     var dimWallpaperInDark by BoolPref("dim_wallpaper_dark", true)
 
-    var wallpaperPreset by StringPref("wallpaper_preset", "silk")
-    var customWallpaper by BoolPref("custom_wallpaper", false)
-    var applyToSystem by BoolPref("apply_system_wallpaper", false)
+    /**
+     * How much larger than a plain centre-crop the system draws the wallpaper behind the launcher
+     * (its own zoom, as on the lock screen). The glass and blur copies use it to line up.
+     */
+    var wallpaperZoom by FloatPref("wallpaper_zoom", 1.067f)
+    /** iOS "Blur": the Home Screen shows a blurred copy of the wallpaper (lock screen stays sharp). */
+    var blurHomeWallpaper by BoolPref("blur_home_wallpaper", false)
 
     var addNewAppsToHome by BoolPref("add_new_apps_home", true)
     var badges by BoolPref("badges", true)

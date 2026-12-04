@@ -137,6 +137,11 @@ class AppRepository(private val ctx: Context, private val scope: CoroutineScope,
         }
     }
 
+    /** Uncached render of an app icon in an explicit style (Customize previews). */
+    suspend fun renderStyled(app: AppInfo, size: Int, style: IconFactory.Style): ImageBitmap = withContext(Dispatchers.Default) {
+        IconFactory.render(rawIcon(app), size, style).asImageBitmap()
+    }
+
     private fun rawIcon(app: AppInfo): Drawable {
         val dpi = ctx.resources.displayMetrics.densityDpi
         val d = runCatching { app.info.getIcon(dpi) }.getOrNull() ?: ctx.packageManager.defaultActivityIcon

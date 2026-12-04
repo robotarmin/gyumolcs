@@ -1,5 +1,6 @@
 package com.fruitlauncher.ui
 
+import com.fruitlauncher.tr
 import android.content.pm.ShortcutInfo
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
@@ -19,6 +20,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -26,6 +28,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
@@ -66,6 +69,7 @@ import com.fruitlauncher.data.AppKey
 import com.fruitlauncher.data.FolderItem
 import com.fruitlauncher.data.WidgetItem
 import com.fruitlauncher.glass.GlassKind
+import com.fruitlauncher.glass.SmoothShape
 import com.fruitlauncher.glass.glass
 import kotlin.math.ceil
 import kotlin.math.roundToInt
@@ -91,6 +95,9 @@ fun Scrim(color: Color = Color.Transparent, onTap: () -> Unit) {
 
 private data class MenuRow(val label: String, val glyph: G?, val destructive: Boolean = false, val shortcut: ShortcutInfo? = null, val action: () -> Unit)
 
+/** Context menus are drawn a little smaller than the measured iOS size (user preference). */
+private const val MENU_SCALE = 0.9f
+
 @Composable
 private fun ContextMenuOverlay(l: Launcher, m: GridMetrics) {
     var shown by remember { mutableStateOf<MenuTarget?>(null) }
@@ -114,62 +121,75 @@ private fun ContextMenuOverlay(l: Launcher, m: GridMetrics) {
         }
         when (t.kind) {
             MenuKind.App -> groups += listOfNotNull(
-                MenuRow("Edit Home Screen", G.Grid) { l.enterEdit() },
-                app?.let { MenuRow("App Info", G.Info) { l.menu = null; l.repo.appInfo(it, null) } },
-                (t.item as? AppItem)?.let { MenuRow("Remove App", G.Minus, destructive = true) { l.menu = null; l.askRemove(it) } },
+                MenuRow(tr("Edit Home Screen"), G.Pages) { l.enterEdit() },
+                app?.let { MenuRow(tr("App Info"), G.Info) { l.menu = null; l.repo.appInfo(it, null) } },
+                (t.item as? AppItem)?.let { MenuRow(tr("Remove App"), G.MinusCircle, destructive = true) { l.menu = null; l.askRemove(it) } },
             )
             MenuKind.Folder -> groups += listOf(
-                MenuRow("Rename", G.Pencil) {
+                MenuRow(tr("Rename"), G.Pencil) {
                     val f = t.item as FolderItem
                     l.menu = null
                     l.openFolder = OpenFolder(f, f.name, null, t.bounds, renaming = true)
                 },
-                MenuRow("Edit Home Screen", G.Grid) { l.enterEdit() },
+                MenuRow(tr("Edit Home Screen"), G.Pages) { l.enterEdit() },
             )
-            MenuKind.Widget -> groups += listOf(
-                MenuRow("Edit Home Screen", G.Grid) { l.enterEdit() },
-                MenuRow("Remove Widget", G.Minus, destructive = true) { l.menu = null; (t.item as? WidgetItem)?.let { l.askRemove(it) } },
+            MenuKind.Widget -> groups += listOfNotNull(
+                (t.item as? WidgetItem)?.takeIf { l.canReconfigure(it) }?.let { w -> MenuRow(tr("Edit Widget"), G.Info) { l.reconfigureWidget(w) } },
+                MenuRow(tr("Edit Home Screen"), G.Pages) { l.enterEdit() },
+                MenuRow(tr("Remove Widget"), G.MinusCircle, destructive = true) { l.menu = null; (t.item as? WidgetItem)?.let { l.askRemove(it) } },
             )
             MenuKind.LibraryApp -> groups += listOfNotNull(
-                app?.takeIf { !l.isOnHome(it.key) }?.let { MenuRow("Add to Home Screen", G.Plus) { l.menu = null; l.addToHome(it.key) } },
-                app?.let { MenuRow("App Info", G.Info) { l.menu = null; l.repo.appInfo(it, null) } },
-                app?.let { MenuRow("Delete App", G.Trash, destructive = true) { l.menu = null; l.askDelete(it) } },
+                app?.takeIf { !l.isOnHome(it.key) }?.let { MenuRow(tr("Add to Home Screen"), G.Plus) { l.menu = null; l.addToHome(it.key) } },
+                app?.let { MenuRow(tr("App Info"), G.Info) { l.menu = null; l.repo.appInfo(it, null) } },
+                app?.let { MenuRow(tr("Delete App"), G.Trash, destructive = true) { l.menu = null; l.askDelete(it) } },
             )
         }
         groups
     }
 
+    // iOS 26 proportions (pt on a 375pt screen): 250 wide, 42pt rows, 52pt size row — drawn 10% smaller
+    val sc = m.scale * MENU_SCALE
     val b = t.bounds
-    val menuW = 250.dp
-    val rowH = 46.dp
-    val nRows = rows.sumOf { it.size }
-    val menuH = rowH * nRows + 8.dp * (rows.size - 1)
+    val menuW = 250.dp * sc
+    val rowH = 42.dp * sc
+    val showSizes = t.widgetOptions.isNotEmpty() || t.widgetApp != null
+    val sizeRowH = if (showSizes) 52.dp * sc + 6.dp * sc else 0.dp
+    val allRows = rows.flatten()
+    val menuH = sizeRowH + rowH * allRows.size + 18.dp * sc * allRows.count { it.label.length > 22 } +
+        8.dp * sc * (rows.size - 1) + 16.dp * sc
     val screenW = m.screenW
     val screenH = m.screenH
     val bTop = with(density) { b.top.toDp() }
     val bBottom = with(density) { b.bottom.toDp() }
     val bLeft = with(density) { b.left.toDp() }
     val bRight = with(density) { b.right.toDp() }
-    val below = bBottom + 14.dp + menuH < screenH - 24.dp
+    val below = bBottom + 18.dp + menuH < screenH - 24.dp
     val leftHalf = (bLeft + bRight) / 2 < screenW / 2
     val x = (if (leftHalf) bLeft else bRight - menuW).coerceIn(16.dp, screenW - 16.dp - menuW)
-    val y = if (below) bBottom + 14.dp else bTop - 14.dp - menuH
+    val y = if (below) bBottom + 18.dp else (bTop - 18.dp - menuH).coerceAtLeast(m.topInset + 8.dp)
     val originX = (if (leftHalf) 0.1f else 0.9f)
 
     Box(Modifier.fillMaxSize().graphicsLayer { alpha = prog.value.coerceIn(0f, 1f) }) {
-        Scrim(Color.Black.copy(alpha = 0.12f), close)
-        // the lifted item, kept sharp above the blur
+        // iOS 26 keeps the Home Screen sharp behind a context menu; only a faint dim
+        Scrim(Color.Black.copy(alpha = 0.08f), close)
+        // the lifted item
         Box(
             Modifier
                 .offset { IntOffset(b.left.roundToInt(), b.top.roundToInt()) }
-                .graphicsLayer { val s = lerp(1f, 1.05f, prog.value); scaleX = s; scaleY = s },
+                .graphicsLayer {
+                    val s = lerp(1f, if (t.item is WidgetItem) 1.04f else 1.12f, prog.value)
+                    scaleX = s; scaleY = s
+                    shadowElevation = 18f * prog.value
+                    shape = SmoothShape(m.icon * 0.235f)
+                    clip = false
+                },
         ) {
             val w = with(density) { b.width.toDp() }
             val h = with(density) { b.height.toDp() }
             when (val it = t.item) {
-                is WidgetItem -> Box(Modifier.size(w, h)) {
-                    if (it.kind == WidgetItem.ANDROID) Box(Modifier.size(w, h).glass(m.icon * 0.37f))
-                    else WidgetContent(it, androidx.compose.ui.unit.DpSize(w, h), m.icon * 0.37f)
+                // hosted Android widgets can't be drawn twice; the real one stays visible underneath
+                is WidgetItem -> if (it.kind != WidgetItem.ANDROID) Box(Modifier.size(w, h)) {
+                    WidgetContent(it, androidx.compose.ui.unit.DpSize(w, h), m.widgetRadius)
                 }
                 is FolderItem -> Box(Modifier.size(w).glass(m.folderRadius)) { FolderTileContent(it.apps, w) }
                 else -> IconImage(t.app, w)
@@ -185,22 +205,78 @@ private fun ContextMenuOverlay(l: Launcher, m: GridMetrics) {
                     scaleX = s; scaleY = s
                     transformOrigin = TransformOrigin(originX, if (below) 0f else 1f)
                 }
-                .glass(22.dp, GlassKind.Thick),
+                .glass(28.dp * sc, GlassKind.Thick)
+                .contentBackdrop(l, SmoothShape(28.dp * sc))
+                .padding(vertical = 8.dp * sc),
         ) {
+            if (showSizes) {
+                WidgetSizeRow(l, t, ink, dark, sc)
+                Spacer(Modifier.height(6.dp * sc))
+            }
             rows.forEachIndexed { gi, group ->
-                if (gi > 0) Box(Modifier.fillMaxWidth().height(8.dp).background(if (dark) Color(0x33000000) else Color(0x14000000)))
-                group.forEachIndexed { ri, row ->
-                    if (ri > 0) Box(Modifier.padding(start = 16.dp).fillMaxWidth().height(0.5.dp).background(Ios.separator(dark)))
+                if (gi > 0) Spacer(Modifier.height(8.dp * sc))
+                group.forEach { row ->
                     val col = if (row.destructive) Ios.red else ink
                     Row(
-                        Modifier.fillMaxWidth().height(rowH).tapOnly { row.action() }.padding(horizontal = 16.dp),
+                        Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = rowH)
+                            .tapOnly { row.action() }
+                            .padding(start = 28.dp * sc, end = 16.dp * sc, top = 6.dp * sc, bottom = 6.dp * sc),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        BasicText(row.label, Modifier.weight(1f), style = Ios.body.copy(color = col), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        if (row.shortcut != null) ShortcutIcon(l, row.shortcut)
-                        else if (row.glyph != null) Glyph(row.glyph, col, 19.dp)
+                        Box(Modifier.width(24.dp * sc), contentAlignment = Alignment.Center) {
+                            if (row.shortcut != null) ShortcutIcon(l, row.shortcut)
+                            else if (row.glyph != null) Glyph(row.glyph, col, 21.dp * sc)
+                        }
+                        Spacer(Modifier.width(12.dp * sc))
+                        BasicText(
+                            row.label, Modifier.weight(1f),
+                            style = Ios.body.copy(color = col, fontSize = 17.sp * sc, lineHeight = 20.sp * sc),
+                            maxLines = 2, overflow = TextOverflow.Ellipsis,
+                        )
                     }
                 }
+            }
+        }
+    }
+}
+
+/**
+ * iOS 26 size picker at the top of an app's or widget's menu: the app icon, then small / medium /
+ * large widget. The current form is highlighted; sizes the app has no widget for are dimmed.
+ */
+@Composable
+private fun WidgetSizeRow(l: Launcher, t: MenuTarget, ink: Color, dark: Boolean, sc: Float) {
+    val app = t.item as? AppItem
+    val widget = t.item as? WidgetItem
+    val selBg = if (dark) Color.White.copy(alpha = 0.14f) else Color.Black.copy(alpha = 0.07f)
+    @Composable
+    fun Choice(g: G, selected: Boolean, enabled: Boolean, onTap: () -> Unit) {
+        Box(
+            Modifier
+                .size(38.dp * sc)
+                .then(if (selected) Modifier.background(selBg, RoundedCornerShape(11.dp * sc)) else Modifier)
+                .then(if (enabled && !selected) Modifier.tapOnly(onTap) else Modifier),
+            contentAlignment = Alignment.Center,
+        ) { Glyph(g, ink.copy(alpha = if (enabled || selected) 1f else 0.3f), 26.dp * sc, stroke = 1.6f) }
+    }
+    Row(
+        Modifier.fillMaxWidth().height(52.dp * sc).padding(start = 21.dp * sc),
+        horizontalArrangement = Arrangement.spacedBy(4.6.dp * sc),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Choice(G.WApp, selected = app != null, enabled = widget != null && t.widgetApp != null) {
+            if (widget != null) t.widgetApp?.let { l.convertWidgetToApp(widget, it) }
+        }
+        val spans = listOf(2 to 2, com.fruitlauncher.data.GRID_COLS to 2, com.fruitlauncher.data.GRID_COLS to 4)
+        val glyphs = listOf(G.WSmall, G.WMedium, G.WLarge)
+        spans.forEachIndexed { i, span ->
+            val opt = t.widgetOptions.firstOrNull { it.spanX == span.first && it.spanY == span.second }
+            val selected = widget != null && widget.spanX == span.first && widget.spanY == span.second
+            Choice(glyphs[i], selected, enabled = opt != null) {
+                if (opt == null) return@Choice
+                if (app != null) l.convertAppToWidget(app, opt) else if (widget != null) l.changeWidgetSize(widget, opt)
             }
         }
     }
@@ -232,10 +308,12 @@ private fun FolderOverlay(l: Launcher, m: GridMetrics) {
     val density = LocalDensity.current
     val folder = of.folder
     val apps: List<AppKey> = folder?.apps ?: of.apps.orEmpty()
-    val panelW = (m.screenW - 64.dp).coerceAtMost(360.dp)
-    val pad = 18.dp
-    val cellW = (panelW - pad * 2) / 3
-    val cellH = m.icon + 30.dp
+    // iOS 26: 284pt panel, home-size icons on the 87pt pitch, 105pt rows
+    val sc = m.scale
+    val cellW = m.colW
+    val panelW = 284.dp * sc
+    val pad = (panelW - cellW * 3) / 2
+    val cellH = 104.7.dp * sc
     val panelH = pad * 2 + cellH * 3
     val panelTop = (m.screenH - panelH) / 2 - 10.dp
     val panelLeft = (m.screenW - panelW) / 2
@@ -254,14 +332,14 @@ private fun FolderOverlay(l: Launcher, m: GridMetrics) {
     Box(Modifier.fillMaxSize()) {
         Scrim(Color.Black.copy(alpha = 0.10f * prog.value)) { l.openFolder = null }
 
-        // title
+        // title: large, left-aligned over the panel
         Box(
             Modifier
-                .offset(panelLeft, panelTop - 64.dp)
-                .width(panelW)
-                .height(48.dp)
+                .offset(panelLeft + 18.dp * sc, panelTop - 76.dp * sc)
+                .width(panelW - 18.dp * sc)
+                .height(56.dp * sc)
                 .graphicsLayer { alpha = prog.value.coerceIn(0f, 1f) },
-            contentAlignment = Alignment.Center,
+            contentAlignment = Alignment.CenterStart,
         ) {
             val editable = folder != null && (of.renaming || l.editMode)
             if (editable) {
@@ -271,8 +349,8 @@ private fun FolderOverlay(l: Launcher, m: GridMetrics) {
                 Box(Modifier.glass(14.dp, GlassKind.Regular).padding(horizontal = 14.dp, vertical = 4.dp)) {
                     BasicTextField(
                         text,
-                        onValueChange = { text = it; folder!!.name = it.ifBlank { "Folder" }; l.store.save() },
-                        textStyle = Ios.title1.copy(color = Color.White, textAlign = TextAlign.Center),
+                        onValueChange = { text = it; folder!!.name = it.ifBlank { tr("Folder") }; l.store.save() },
+                        textStyle = Ios.title1.copy(color = Color.White, fontSize = 34.sp * sc),
                         singleLine = true,
                         cursorBrush = SolidColor(Color.White),
                         keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
@@ -281,7 +359,7 @@ private fun FolderOverlay(l: Launcher, m: GridMetrics) {
                     )
                 }
             } else {
-                BasicText(of.title, style = Ios.title1.copy(color = Color.White, shadow = Ios.iconLabel.shadow), maxLines = 1)
+                BasicText(of.title, style = Ios.title1.copy(color = Color.White, fontSize = 34.sp * sc, shadow = Ios.iconLabel.shadow), maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
         }
 
@@ -347,6 +425,7 @@ private fun FolderAppIcon(l: Launcher, m: GridMetrics, key: AppKey, folder: Fold
     val hidden = l.drag.item?.id == dragId
     val badge = if (l.settings.badges) com.fruitlauncher.Badges.counts[key.pkg] ?: 0 else 0
     Column(modifier.width(cellW), horizontalAlignment = Alignment.CenterHorizontally) {
+        Spacer(Modifier.height(12.dp * m.scale))
         Box(Modifier.jiggle(LocalJiggle.current, dragId, hidden)) {
             IconImage(
                 app, m.icon,
@@ -391,29 +470,33 @@ private fun EditMenuPopover(l: Launcher, m: GridMetrics) {
     ) {
         val dark = LocalDark.current
         val ink = Ios.label(dark)
+        val sc = m.scale * MENU_SCALE
         Box(Modifier.fillMaxSize()) {
             Scrim { l.editMenuOpen = false }
             Column(
                 Modifier
-                    .padding(start = 16.dp, top = m.topInset + 44.dp)
-                    .width(230.dp)
-                    .glass(22.dp, GlassKind.Thick),
+                    .padding(start = 25.dp * m.scale, top = m.topInset + 4.dp + 30.dp * m.scale + 8.dp)
+                    .width(250.dp * sc)
+                    .glass(28.dp * sc, GlassKind.Thick)
+                    .contentBackdrop(l, SmoothShape(28.dp * sc))
+                    .padding(vertical = 8.dp * sc),
             ) {
                 val rows = listOf(
-                    Triple("Add Widget", G.Widget) { l.sheet = Sheet.AddWidget },
-                    Triple("Customize", G.Brush) { l.sheet = Sheet.Customize },
-                    Triple("Edit Wallpaper", G.Photo) { l.sheet = Sheet.Wallpaper },
-                    Triple("Edit Pages", G.Pages) { l.sheet = Sheet.EditPages },
-                    Triple("Launcher Settings", G.Gear) { l.sheet = Sheet.Settings },
+                    Triple(tr("Add Widget"), G.Widget) { l.sheet = Sheet.AddWidget },
+                    Triple(tr("Customize"), G.Brush) { l.sheet = Sheet.Customize },
+                    Triple(tr("Edit Wallpaper"), G.Photo) { l.openWallpaperEditor() },
+                    Triple(tr("Edit Pages"), G.Pages) { l.sheet = Sheet.EditPages },
+                    Triple(tr("Launcher Settings"), G.Gear) { l.sheet = Sheet.Settings },
                 )
-                rows.forEachIndexed { i, (label, g, act) ->
-                    if (i > 0) Box(Modifier.padding(start = 16.dp).fillMaxWidth().height(0.5.dp).background(Ios.separator(dark)))
+                rows.forEach { (label, g, act) ->
                     Row(
-                        Modifier.fillMaxWidth().height(46.dp).tapOnly { l.editMenuOpen = false; act() }.padding(horizontal = 16.dp),
+                        Modifier.fillMaxWidth().heightIn(min = 48.dp * sc).tapOnly { l.editMenuOpen = false; act() }
+                            .padding(horizontal = 20.dp * sc, vertical = 5.dp * sc),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        BasicText(label, Modifier.weight(1f), style = Ios.body.copy(color = ink))
-                        Glyph(g, ink, 19.dp)
+                        Box(Modifier.width(24.dp * sc), contentAlignment = Alignment.Center) { Glyph(g, ink, 21.dp * sc) }
+                        Spacer(Modifier.width(14.dp * sc))
+                        BasicText(label, style = Ios.body.copy(color = ink, fontSize = 17.sp * sc, lineHeight = 20.sp * sc))
                     }
                 }
             }
@@ -434,43 +517,46 @@ private fun AlertOverlay(l: Launcher) {
     }
     val a = shown ?: return
     val dark = LocalDark.current
+    val sc = l.metrics?.scale ?: 1f
     Box(Modifier.fillMaxSize().graphicsLayer { alpha = prog.value.coerceIn(0f, 1f) }, contentAlignment = Alignment.Center) {
         Scrim(Color.Black.copy(alpha = 0.25f)) { }
         Column(
             Modifier
-                .width(290.dp)
+                .width(327.dp * sc)
                 .graphicsLayer { val s = lerp(1.15f, 1f, prog.value); scaleX = s; scaleY = s }
-                .glass(30.dp, GlassKind.Thick)
-                .padding(20.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
+                .glass(36.dp * sc, GlassKind.Thick)
+                .contentBackdrop(l, SmoothShape(36.dp * sc))
+                .padding(start = 19.dp * sc, end = 19.dp * sc, top = 22.dp * sc, bottom = 19.dp * sc),
         ) {
-            BasicText(a.title, style = Ios.headline.copy(color = Ios.label(dark), textAlign = TextAlign.Center, fontSize = 17.sp))
-            if (a.message != null) {
-                Spacer(Modifier.height(6.dp))
-                BasicText(a.message, style = Ios.footnote.copy(color = Ios.label(dark).copy(alpha = 0.8f), textAlign = TextAlign.Center))
+            Column(Modifier.padding(horizontal = 14.dp * sc)) {
+                BasicText(a.title, style = Ios.headline.copy(color = Ios.label(dark), fontSize = 17.sp * sc, lineHeight = 22.sp * sc))
+                if (a.message != null) {
+                    Spacer(Modifier.height(4.dp * sc))
+                    BasicText(
+                        a.message,
+                        style = Ios.body.copy(color = Ios.label(dark).copy(alpha = if (dark) 0.5f else 0.6f), fontSize = 15.sp * sc, lineHeight = 21.sp * sc),
+                    )
+                }
             }
-            Spacer(Modifier.height(18.dp))
+            Spacer(Modifier.height(22.dp * sc))
             a.buttons.forEachIndexed { i, btn ->
-                if (i > 0) Spacer(Modifier.height(8.dp))
-                val bg = if (dark) Color.White.copy(alpha = 0.12f) else Color.Black.copy(alpha = 0.06f)
+                if (i > 0) Spacer(Modifier.height(9.5.dp * sc))
                 Box(
                     Modifier
                         .fillMaxWidth()
-                        .height(48.dp)
-                        .background(if (btn.bold && !btn.destructive) Ios.blue.copy(alpha = 0.9f) else bg, CircleShape)
+                        .height(47.dp * sc)
+                        .background(if (dark) Color.White.copy(alpha = 0.13f) else Color.Black.copy(alpha = 0.07f), CircleShape)
                         .tapOnly { l.alert = null; btn.action() },
                     contentAlignment = Alignment.Center,
                 ) {
                     BasicText(
                         btn.label,
                         style = Ios.body.copy(
-                            color = when {
-                                btn.destructive -> Ios.red
-                                btn.bold -> Color.White
-                                else -> Ios.label(dark)
-                            },
+                            color = if (btn.destructive) (if (dark) Color(0xFFFF6B66) else Ios.red) else Ios.label(dark),
+                            fontSize = 17.sp * sc,
                             fontWeight = if (btn.bold) FontWeight.SemiBold else FontWeight.Medium,
                         ),
+                        maxLines = 1,
                     )
                 }
             }

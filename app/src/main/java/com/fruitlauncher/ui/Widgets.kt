@@ -1,5 +1,7 @@
 package com.fruitlauncher.ui
 
+import com.fruitlauncher.tr
+import com.fruitlauncher.trf
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
@@ -9,6 +11,10 @@ import android.os.Bundle
 import android.provider.AlarmClock
 import android.util.SizeF
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.layout.BoxScope
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -95,11 +101,11 @@ private fun Modifier.widgetBg(radius: Dp, colorBrush: Brush, darkBrush: Brush? =
 }
 
 fun widgetLabel(kind: String) = when (kind) {
-    WidgetItem.WEATHER -> "Weather"
-    WidgetItem.CALENDAR, WidgetItem.CALENDAR_M -> "Calendar"
-    WidgetItem.CLOCK -> "Clock"
-    WidgetItem.BATTERY -> "Batteries"
-    WidgetItem.SUGGESTIONS -> "Suggestions"
+    WidgetItem.WEATHER -> tr("Weather")
+    WidgetItem.CALENDAR, WidgetItem.CALENDAR_M -> tr("Calendar")
+    WidgetItem.CLOCK -> tr("Clock")
+    WidgetItem.BATTERY -> tr("Batteries")
+    WidgetItem.SUGGESTIONS -> tr("Suggestions")
     else -> ""
 }
 
@@ -111,9 +117,14 @@ fun WidgetCell(item: WidgetItem, m: GridMetrics, modifier: Modifier = Modifier) 
     val coords = remember { mutableStateOf<LayoutCoordinates?>(null) }
     val jig = LocalJiggle.current
     val hidden = l.drag.item?.id == item.id
+    // like iOS, a widget is labelled with its app's name, not the widget's own title
     val label = if (item.kind == WidgetItem.ANDROID) {
         remember(item.widgetId) {
-            l.widgets.manager.getAppWidgetInfo(item.widgetId)?.loadLabel(l.activity.packageManager) ?: ""
+            val pm = l.activity.packageManager
+            l.widgets.manager.getAppWidgetInfo(item.widgetId)?.let { info ->
+                runCatching { pm.getApplicationLabel(pm.getApplicationInfo(info.provider.packageName, 0)).toString() }
+                    .getOrDefault(info.loadLabel(pm))
+            } ?: ""
         }
     } else widgetLabel(item.kind)
 
@@ -139,16 +150,71 @@ fun WidgetCell(item: WidgetItem, m: GridMetrics, modifier: Modifier = Modifier) 
                     .onPlaced { coords.value = it }
                     .then(if (item.kind == WidgetItem.ANDROID) Modifier else gestures),
             ) {
-                WidgetContent(item, size, m.icon * 0.37f)
+                WidgetContent(item, size, m.widgetRadius)
                 if (item.kind == WidgetItem.ANDROID && l.editMode) Box(Modifier.fillMaxSize().then(gestures))
             }
-            if (l.editMode && !hidden) MinusBadge({ l.askRemove(item) }, Modifier.align(Alignment.TopStart).offset((-8).dp, (-8).dp))
+            if (l.editMode && !hidden && !LocalThumbnail.current) {
+                ResizeHandle(l, item, m, size, m.widgetRadius)
+                MinusBadge({ l.askRemove(item) }, Modifier.align(Alignment.TopStart).offset((-10).dp, (-10).dp))
+            }
         }
         if (m.showLabels) {
             Spacer(Modifier.height(5.dp))
             IconLabel(label.toString(), size.width, Modifier.graphicsLayer { alpha = if (hidden) 0f else 1f })
         }
     }
+}
+
+/**
+ * iOS 26 resize handle: a thick rounded arc hugging the widget's bottom-right corner. Dragging it
+ * snaps the widget through the sizes it supports, reflowing the page live.
+ */
+@Composable
+private fun BoxScope.ResizeHandle(l: Launcher, item: WidgetItem, m: GridMetrics, size: DpSize, radius: Dp) {
+    val options = remember(item.kind, item.widgetId) { l.resizeOptions(item) }
+    if (options.size < 2) return
+    val cur = rememberUpdatedState(item)
+    val dark = LocalDark.current
+    Canvas(Modifier.matchParentSize()) {
+        val r = radius.toPx()
+        val ring = r + 7.dp.toPx()
+        val c = Offset(this.size.width - r, this.size.height - r)
+        val sw = 11.dp.toPx()
+        val tl = Offset(c.x - ring, c.y - ring)
+        val sz = Size(ring * 2, ring * 2)
+        drawArc(Color.Black.copy(alpha = 0.25f), 8f, 74f, false, tl + Offset(0f, 1.dp.toPx()), sz, style = Stroke(sw + 1.dp.toPx(), cap = StrokeCap.Round))
+        drawArc(if (dark) Color(0xFF575B64) else Color(0xFFB9BCC2), 8f, 74f, false, tl, sz, style = Stroke(sw, cap = StrokeCap.Round))
+        drawArc(Color.White.copy(alpha = 0.22f), 12f, 66f, false, tl + Offset(-1.5f, -1.5f), sz, style = Stroke(1.2.dp.toPx(), cap = StrokeCap.Round))
+    }
+    Box(
+        Modifier
+            .align(Alignment.BottomEnd)
+            .offset(12.dp, 12.dp)
+            .size(48.dp)
+            .pointerInput(item.id) {
+                var start = 2 to 2
+                var acc = Offset.Zero
+                detectDragGestures(
+                    onDragStart = { start = cur.value.spanX to cur.value.spanY; acc = Offset.Zero },
+                    onDrag = { ch, d ->
+                        ch.consume()
+                        acc += d
+                        val s0 = m.widgetSize(start.first, start.second)
+                        val tw = s0.width.toPx() + acc.x
+                        val th = s0.height.toPx() + acc.y
+                        val best = options.minBy { (sx, sy) ->
+                            val z = m.widgetSize(sx, sy)
+                            kotlin.math.abs(z.width.toPx() - tw) + kotlin.math.abs(z.height.toPx() - th)
+                        }
+                        val now = cur.value
+                        if (best != now.spanX to now.spanY) {
+                            l.activity.haptic()
+                            l.resizeWidget(now, best.first, best.second)
+                        }
+                    },
+                )
+            },
+    )
 }
 
 fun widgetTap(l: Launcher, item: WidgetItem) {
@@ -188,18 +254,25 @@ private fun WeatherWidget(size: DpSize, radius: Dp) {
     LaunchedEffect(Unit) { l.weather.refresh() }
     val (top, bottom) = when {
         w == null -> Color(0xFF3B7FD0) to Color(0xFF68A9E8)
+        !w.isDay && w.code >= 2 -> Color(0xFF3A404D) to Color(0xFF2F3440)
         !w.isDay -> Color(0xFF0C1631) to Color(0xFF2B3D6B)
         w.code in 51..99 -> Color(0xFF4B5B70) to Color(0xFF7489A3)
         w.code in 2..48 -> Color(0xFF5D7894) to Color(0xFF94ADC6)
         else -> Color(0xFF2F7DD3) to Color(0xFF6BB0EC)
     }
     val white = Color.White
+    // iOS keeps the weather sky in dark mode (slightly deeper); only the Dark icon style goes black
+    val keepSky = l.settings.iconStyle == IconStyle.Default
+    val deep = { c: Color -> androidx.compose.ui.graphics.lerp(c, Color.Black, 0.15f) }
     Column(
-        Modifier.size(size).widgetBg(radius, Brush.verticalGradient(listOf(top, bottom))).padding(14.dp),
+        Modifier
+            .size(size)
+            .widgetBg(radius, Brush.verticalGradient(listOf(top, bottom)), if (keepSky) Brush.verticalGradient(listOf(deep(top), deep(bottom))) else null)
+            .padding(14.dp),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             BasicText(
-                w?.city?.ifEmpty { "My Location" } ?: "Weather",
+                w?.city?.ifEmpty { tr("My Location") } ?: tr("Weather"),
                 Modifier.weight(1f, fill = false),
                 style = Ios.headline.copy(color = white, fontSize = 15.sp), maxLines = 1, overflow = TextOverflow.Ellipsis,
             )
@@ -208,7 +281,7 @@ private fun WeatherWidget(size: DpSize, radius: Dp) {
         if (w == null) {
             Spacer(Modifier.weight(1f))
             BasicText(
-                if (l.weather.needsPermission) "Tap to allow location access" else "Loading…",
+                if (l.weather.needsPermission) tr("Tap to allow location access") else tr("Loading…"),
                 style = Ios.footnote.copy(color = white, fontWeight = FontWeight.Medium),
             )
             return@Column
@@ -225,7 +298,7 @@ private fun WeatherWidget(size: DpSize, radius: Dp) {
         Glyph(g, if (g == G.Sun) Color(0xFFFFD84D) else white, 15.dp)
         Spacer(Modifier.height(3.dp))
         BasicText(w.condition, style = Ios.footnote.copy(color = white, fontWeight = FontWeight.SemiBold))
-        BasicText("H:${w.high}° L:${w.low}°", style = Ios.footnote.copy(color = white, fontWeight = FontWeight.Medium))
+        BasicText(trf("H:%s° L:%s°", w.high, w.low), style = Ios.footnote.copy(color = white, fontWeight = FontWeight.Medium))
     }
 }
 
@@ -253,7 +326,7 @@ private fun CalendarWidget(size: DpSize, radius: Dp, medium: Boolean) {
     val fg = if (style == WStyle.Color) Color.Black else Color.White
     val sub = if (style == WStyle.Color) Color(0xFF8E8E93) else Color.White.copy(alpha = 0.7f)
     val accent = if (style == WStyle.Glass) Color.White else Ios.red
-    val dayName = SimpleDateFormat("EEEE", Locale.getDefault()).format(day.time).uppercase()
+    val dayName = SimpleDateFormat("EEEE", com.fruitlauncher.I18n.locale).format(day.time).uppercase()
     val timeFmt = android.text.format.DateFormat.getTimeFormat(ctx)
 
     Row(Modifier.size(size).widgetBg(radius, Brush.verticalGradient(listOf(Color.White, Color.White))).padding(14.dp)) {
@@ -266,9 +339,9 @@ private fun CalendarWidget(size: DpSize, radius: Dp, medium: Boolean) {
             if (!medium) {
                 Spacer(Modifier.weight(1f))
                 if (!CalendarData.hasPermission(ctx)) {
-                    BasicText("Tap to show events", style = Ios.footnote.copy(color = sub, fontWeight = FontWeight.Medium))
+                    BasicText(tr("Tap to show events"), style = Ios.footnote.copy(color = sub, fontWeight = FontWeight.Medium))
                 } else if (events.isEmpty()) {
-                    BasicText("No Events Today", style = Ios.footnote.copy(color = sub, fontWeight = FontWeight.Medium))
+                    BasicText(tr("No Events Today"), style = Ios.footnote.copy(color = sub, fontWeight = FontWeight.Medium))
                 } else {
                     events.take(2).forEach { e -> EventRow(e, fg, sub, timeFmt) }
                 }
@@ -277,8 +350,8 @@ private fun CalendarWidget(size: DpSize, radius: Dp, medium: Boolean) {
         if (medium) {
             Column(Modifier.fillMaxHeight().padding(start = 6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 when {
-                    !CalendarData.hasPermission(ctx) -> BasicText("Tap to show your events", style = Ios.footnote.copy(color = sub))
-                    events.isEmpty() -> BasicText("No more events today", style = Ios.footnote.copy(color = sub))
+                    !CalendarData.hasPermission(ctx) -> BasicText(tr("Tap to show your events"), style = Ios.footnote.copy(color = sub))
+                    events.isEmpty() -> BasicText(tr("No more events today"), style = Ios.footnote.copy(color = sub))
                     else -> events.take(3).forEach { e -> EventRow(e, fg, sub, timeFmt) }
                 }
             }
@@ -292,7 +365,7 @@ private fun EventRow(e: CalEvent, fg: Color, sub: Color, fmt: java.text.DateForm
         Box(Modifier.width(3.dp).height(30.dp).background(Color(e.color or 0xFF000000.toInt()), RoundedCornerShape(2.dp)))
         Column(Modifier.padding(start = 5.dp)) {
             BasicText(e.title, style = Ios.footnote.copy(color = fg, fontWeight = FontWeight.SemiBold), maxLines = 1, overflow = TextOverflow.Ellipsis)
-            BasicText(if (e.allDay) "All-day" else fmt.format(Date(e.begin)), style = Ios.footnote.copy(color = sub, fontSize = 12.sp), maxLines = 1)
+            BasicText(if (e.allDay) tr("All-day") else fmt.format(Date(e.begin)), style = Ios.footnote.copy(color = sub, fontSize = 12.sp), maxLines = 1)
         }
     }
 }
@@ -436,7 +509,7 @@ private fun AndroidWidget(item: WidgetItem, size: DpSize, radius: Dp) {
     val info = remember(item.widgetId) { l.widgets.manager.getAppWidgetInfo(item.widgetId) }
     if (info == null) {
         Box(Modifier.size(size).glass(radius), contentAlignment = Alignment.Center) {
-            BasicText("Widget unavailable", style = Ios.footnote.copy(color = Color.White))
+            BasicText(tr("Widget unavailable"), style = Ios.footnote.copy(color = Color.White))
         }
         return
     }
@@ -449,6 +522,12 @@ private fun AndroidWidget(item: WidgetItem, size: DpSize, radius: Dp) {
             }
         },
         update = { v ->
+            // keep the provider informed when the widget is resized from the handle
+            val tag = "${size.width.value}x${size.height.value}"
+            if (v.tag != tag) {
+                if (v.tag != null) v.updateAppWidgetSize(Bundle(), listOf(SizeF(size.width.value, size.height.value)))
+                v.tag = tag
+            }
             v.onLongPress = {
                 coords.value.windowRect()?.let { r -> l.showMenu(MenuTarget(MenuKind.Widget, r, item)) }
             }

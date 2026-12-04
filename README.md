@@ -30,15 +30,23 @@ After installing, press Home and choose **Fruit Launcher**, or open **Launcher S
 - **App Library** (swipe past the last page): Suggestions, Recently Added and automatic categories,
   plus an A–Z list with index scrubber when you tap the search field. Drag apps from it onto the Home Screen.
 - **Spotlight** (swipe down or tap Search): app results, an inline calculator, web and Play Store search.
-- **Today view** (swipe right on the first page): widget stack.
+- **Today view** (swipe right on the first page): editable widget page (touch and hold to add, remove, reorder).
+- **Swipe-home animation**: with gesture navigation, the closing app shrinks into its icon on the current page or in
+  the dock (Launcher3's GestureNavContract, served by the system recents provider such as Trebuchet; no root).
 - **Widgets**: built-in Weather (Open-Meteo, no account), Calendar, Up Next, Clock, Batteries, Suggestions; any
-  Android widget can be added as well.
-- **Notification badges** (needs notification access; counts stay on the device), Edit Pages (hide pages),
-  wallpaper presets or your own photo (optionally applied to the system/lock screen).
+  Android widget can be added as well. *Add Widget* works like iOS: a gallery, every app with widgets, and per-app
+  pages with an **Add Widget** button. Long-press an app or widget to switch between the app icon and widget sizes.
+- **Wallpaper**: the launcher shows the system wallpaper, so it is the same image (and zoom) as the lock screen and
+  app transitions, and changing it anywhere in the system is picked up. *Edit Wallpaper* is the iOS 26 editor
+  (Pair · Color · Gradient · Photo | Blur); a wallpaper picked there becomes the system home and lock wallpaper.
+  Glass needs the wallpaper pixels, which Android only gives with **All files access**
+  (Launcher Settings → Allow Wallpaper Access); without it the glass uses the wallpaper's colours.
+- **Languages**: English and Hungarian (Magyar), switchable in Launcher Settings → Language (or follow the system).
+- **Notification badges** (needs notification access; counts stay on the device), Edit Pages (hide pages).
 
 ## Performance notes
 
-The launcher draws its own wallpaper and keeps one small pre-blurred copy. Glass surfaces sample that copy in a
+The system draws the wallpaper; the launcher keeps one small pre-blurred copy of it. Glass surfaces sample that copy in a
 single compiled AGSL shader (one texture read per pixel), so there is no per-frame blur on the home screen.
 A real blur (RenderEffect) only runs on the home layer while an overlay such as a folder or Spotlight is open.
 Icons are rendered once per style/size and cached. Motion highlights use the low-power game-rotation sensor

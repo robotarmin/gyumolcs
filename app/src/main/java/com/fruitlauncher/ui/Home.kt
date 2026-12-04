@@ -1,5 +1,6 @@
 package com.fruitlauncher.ui
 
+import com.fruitlauncher.tr
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateContentSize
@@ -7,6 +8,7 @@ import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
@@ -53,6 +55,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.graphics.FilterQuality
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
@@ -108,6 +113,8 @@ fun LauncherRoot(l: Launcher) {
         l.glass.reduceTransparency = reduce
     }
     CompositionLocalProvider(LocalLauncher provides l, LocalGlass provides l.glass, LocalDark provides dark) {
+        // a language switch rebuilds the UI so remembered strings are re-read
+        androidx.compose.runtime.key(com.fruitlauncher.I18n.lang) {
         BoxWithConstraints(Modifier.fillMaxSize().rootDragTracking(l)) {
             val m = rememberMetrics(l, maxWidth, maxHeight)
             SideEffect { l.metrics = m }
@@ -120,7 +127,10 @@ fun LauncherRoot(l: Launcher) {
 
             val blur = animateFloatAsState(if (l.blurHome) 1f else 0f, tween(260), label = "blur")
             LaunchedEffect(pager) {
-                snapshotFlow { max(blur.value, offHome(l, pager, l.todayOffset + l.visiblePages.size + 1)) }
+                snapshotFlow {
+                    val homeBlur = if (l.wallDraft?.blur ?: l.settings.blurHomeWallpaper) 1f else 0f
+                    maxOf(blur.value, homeBlur, offHome(l, pager, l.todayOffset + l.visiblePages.size + 1))
+                }
                     .collect { l.glass.backdropBlur = it }
             }
             val jiggle = if (l.editMode) {
@@ -130,34 +140,77 @@ fun LauncherRoot(l: Launcher) {
 
             BackHandler(enabled = l.overlayActive || l.editMode) { l.onBack() }
 
-            WallpaperLayer(l, pager, blur)
-
             val density = LocalDensity.current
-            CompositionLocalProvider(LocalJiggle provides jiggle) {
-                Box(
-                    Modifier
-                        .fillMaxSize()
-                        .graphicsLayer {
-                            val b = blur.value
-                            if (b > 0.01f) {
-                                val r = with(density) { 22.dp.toPx() } * b
-                                renderEffect = BlurEffect(r, r, TileMode.Decal)
-                                val s = 1f - 0.05f * b
-                                scaleX = s; scaleY = s
-                            } else {
-                                renderEffect = null
-                                scaleX = 1f; scaleY = 1f
+            // Wallpaper chooser: the Home Screen shrinks into a phone frame over black (iOS 26)
+            val wpEdit = animateFloatAsState(if (l.sheet == Sheet.Wallpaper) 1f else 0f, spring(0.9f, 320f), label = "wpEdit")
+            LaunchedEffect(Unit) {
+                snapshotFlow { wpEdit.value }.collect { l.glass.previewScale = 1f - (1f - PREVIEW_SCALE) * it }
+            }
+            LaunchedEffect(Unit) {
+                snapshotFlow { wpEdit.value < 0.001f && l.wallDraft == null && !l.wallApplying }
+                    .collect { if (it) l.wallOverride = null }
+            }
+            if (wpEdit.value > 0.001f) Box(Modifier.fillMaxSize().graphicsLayer { alpha = wpEdit.value.coerceIn(0f, 1f) }.background(Color.Black))
+            val frameR = with(density) { 54.dp.toPx() }
+            Box(
+                Modifier
+                    .fillMaxSize()
+                    .graphicsLayer {
+                        val e = wpEdit.value
+                        val s = 1f - (1f - PREVIEW_SCALE) * e
+                        scaleX = s; scaleY = s
+                        if (e > 0.001f) {
+                            clip = true
+                            shape = RoundedCornerShape(frameR * e.coerceIn(0f, 1f))
+                        } else clip = false
+                    }
+                    .drawWithContent {
+                        drawContent()
+                        val e = wpEdit.value.coerceIn(0f, 1f)
+                        if (e > 0.001f) {
+                            val sw = 2.5.dp.toPx() / PREVIEW_SCALE
+                            drawRoundRect(
+                                Color(0xFF8E8E93).copy(alpha = 0.75f * e),
+                                topLeft = Offset(sw / 2, sw / 2),
+                                size = androidx.compose.ui.geometry.Size(size.width - sw, size.height - sw),
+                                cornerRadius = androidx.compose.ui.geometry.CornerRadius(frameR * e),
+                                style = androidx.compose.ui.graphics.drawscope.Stroke(sw),
+                            )
+                        }
+                    },
+            ) {
+                WallpaperLayer(l, pager, blur)
+
+                CompositionLocalProvider(LocalJiggle provides jiggle) {
+                    val pagesHide by animateFloatAsState(if (l.sheet == Sheet.EditPages) 0f else 1f, tween(220), label = "pagesHide")
+                    Box(
+                        Modifier
+                            .fillMaxSize()
+                            .graphicsLayer {
+                                alpha = pagesHide
+                                val b = blur.value
+                                if (b > 0.01f) {
+                                    val r = with(density) { 22.dp.toPx() } * b
+                                    renderEffect = BlurEffect(r, r, TileMode.Decal)
+                                    val s = 1f - 0.05f * b
+                                    scaleX = s; scaleY = s
+                                } else {
+                                    renderEffect = null
+                                    scaleX = 1f; scaleY = 1f
+                                }
                             }
-                        },
-                ) {
-                    HomePager(l, m, pager, pageCount)
-                    BottomBar(l, m, pager, pageCount)
-                    EditTopBar(l, m)
+                            .recordHomeLayer(l),
+                    ) {
+                        HomePager(l, m, pager, pageCount)
+                        BottomBar(l, m, pager, pageCount)
+                        EditTopBar(l, m)
+                    }
                 }
             }
 
             Overlays(l, m)
             DragLayer(l, m)
+        }
         }
     }
 }
@@ -167,21 +220,33 @@ private fun rememberMetrics(l: Launcher, w: Dp, h: Dp): GridMetrics {
     val top = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
     val nav = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
     val large = l.settings.largeIcons
-    return remember(w, h, top, nav, large) {
-        val base = (w * 0.153f).coerceIn(50.dp, 76.dp)
-        val icon = if (large) base * 1.12f else base
-        val outer = w * 0.066f
-        val pitch = (w - outer * 2 - base) / 3
-        val hPad = outer - (pitch - base) / 2
-        val dockH = base + base * 0.54f
-        val dockBottom = if (nav > 32.dp) nav + 4.dp else max(8f, nav.value * 0.4f).dp
-        val pillArea = 46.dp
-        val gridTop = top + 14.dp
-        val gridH = h - dockBottom - dockH - pillArea - gridTop
+    val edit = l.editMode
+    return remember(w, h, top, nav, large, edit) {
+        val s = w.value / 375f
+        val base = 63.dp * s
+        val icon = if (large) base * 1.1f else base
+        val colW = 87.3.dp * s
+        val hPad = 25.dp * s - (colW - base) / 2
+        val dockMargin = 11.4.dp * s
+        val dockH = 91.dp * s
+        // gesture navigation: the dock floats 11.4pt above the bottom edge like iOS (the handle overlaps it)
+        val dockBottom = if (nav > 32.dp) nav + dockMargin else dockMargin
+        val pillCenter = dockBottom + dockH + 14.6.dp * s + 15.dp * s
+        val labelBlock = if (!large) 20.dp else 0.dp
+        // first icon row at ~71pt from the top on iOS, never under the status bar
+        val firstIcon = max((68.dp * s).value, (top + 14.dp).value).dp
+        // grid bottom = firstIcon + 5.5·rowH + (icon + label)/2 must clear the search pill
+        val limit = h - pillCenter - 15.dp * s - 18.dp * s
+        val rowH = minOf(95.4.dp * s, (limit - firstIcon - (base + labelBlock) / 2) / 5.5f)
+        val iconTop = ((rowH - base - labelBlock) / 2).coerceAtLeast(0.dp)
+        var gridTop = firstIcon - iconTop
+        // edit mode: make room for the brush / checkmark pills above the first row's minus badges
+        if (edit) gridTop += max(0f, (top + 4.dp + 30.dp * s + 8.dp - (gridTop + iconTop - 10.dp)).value).dp
+        val gridH = rowH * GRID_ROWS
         GridMetrics(
-            screenW = w, screenH = h, hPad = hPad, colW = pitch, rowH = gridH / GRID_ROWS, icon = icon,
-            gridTop = gridTop, gridH = gridH, dockH = dockH, dockMargin = w * 0.035f, dockBottom = dockBottom,
-            pillCenterFromBottom = dockBottom + dockH + pillArea / 2, showLabels = !large, topInset = top,
+            screenW = w, screenH = h, hPad = hPad, colW = colW, rowH = rowH, icon = icon,
+            gridTop = gridTop, gridH = gridH, dockH = dockH, dockMargin = dockMargin, dockBottom = dockBottom,
+            pillCenterFromBottom = pillCenter, showLabels = !large, topInset = top, scale = s,
         )
     }
 }
@@ -195,18 +260,30 @@ fun offHome(l: Launcher, p: PagerState, count: Int): Float {
     return f
 }
 
+/** Size of the Home Screen preview inside the wallpaper chooser (iOS 26). */
+const val PREVIEW_SCALE = 0.695f
+
+/**
+ * The system draws the real wallpaper behind the (transparent) window, so lock screen, recents
+ * and app transitions all match. This layer only adds the frosted copy (App Library, Today,
+ * overlays, the Blur option), the dark-mode dim, and the chooser preview.
+ */
 @Composable
 private fun WallpaperLayer(l: Launcher, pager: PagerState, blur: State<Float>) {
     val wp = l.glass.wallpaper
+    val override = l.wallOverride
+    val draft = l.wallDraft
     val dim = LocalDark.current && l.settings.dimWallpaperInDark
+    val homeBlur = draft?.blur ?: l.settings.blurHomeWallpaper
     val count = l.todayOffset + l.visiblePages.size + 1
     Canvas(Modifier.fillMaxSize()) {
-        if (wp == null) { drawRect(Color(0xFF1C1C1E)); return@Canvas }
         val dst = IntSize(size.width.roundToInt(), size.height.roundToInt())
-        drawImage(wp.sharp, dstSize = dst)
-        val f = max(offHome(l, pager, count), blur.value)
-        if (f > 0.005f) {
-            drawImage(wp.blurred, dstSize = dst, alpha = f)
+        val shown = override ?: wp
+        if (override != null) drawImage(override.sharp, dstSize = dst)
+        else if (draft != null) drawRect(Color(0xFF1C1C1E))
+        val f = if (homeBlur) 1f else max(offHome(l, pager, count), blur.value)
+        if (f > 0.005f && shown != null) {
+            drawImage(shown.blurred, dstSize = dst, alpha = f, filterQuality = FilterQuality.Medium)
             drawRect(Color.Black.copy(alpha = 0.10f * f))
         }
         if (dim) drawRect(Color.Black.copy(alpha = 0.2f))
@@ -262,7 +339,8 @@ private fun HomePage(l: Launcher, page: PageModel, m: GridMetrics) {
                 )
             },
     ) {
-        PageGrid(l, page, m, Modifier.padding(top = m.gridTop))
+        val top by animateDpAsState(m.gridTop, spring(0.85f, 420f), label = "gridTop")
+        PageGrid(l, page, m, Modifier.padding(top = top))
     }
 }
 
@@ -318,7 +396,7 @@ private fun BottomBar(l: Launcher, m: GridMetrics, pager: PagerState, count: Int
             l, pager,
             Modifier
                 .align(Alignment.BottomCenter)
-                .padding(bottom = m.pillCenterFromBottom - 15.dp),
+                .padding(bottom = m.pillCenterFromBottom - m.pillH / 2),
         )
         Dock(
             l, m,
@@ -331,6 +409,7 @@ private fun BottomBar(l: Launcher, m: GridMetrics, pager: PagerState, count: Int
 
 @Composable
 private fun PillOrDots(l: Launcher, pager: PagerState, modifier: Modifier) {
+    val m = l.metrics
     var lingering by remember { mutableStateOf(false) }
     val scrolling = pager.isScrollInProgress
     LaunchedEffect(scrolling) {
@@ -340,15 +419,16 @@ private fun PillOrDots(l: Launcher, pager: PagerState, modifier: Modifier) {
     val wp = l.glass.wallpaper
     val ink = if (!LocalDark.current && (wp?.luminance ?: 0f) > 0.72f) Color(0xFF1C1C1E) else Color.White
     val glassBg = l.settings.showSearchButton || l.editMode
+    val sc = m?.scale ?: 1f
     Box(
         modifier
-            .height(30.dp)
+            .height(m?.pillH ?: 30.dp)
             .then(if (glassBg) Modifier.glass(Capsule) else Modifier)
             .animateContentSize(spring(0.8f, 600f))
             .tapOnly {
                 if (dots) { if (l.editMode) l.sheet = Sheet.EditPages } else l.spotlightOpen = true
             }
-            .padding(horizontal = 13.dp),
+            .padding(horizontal = 14.dp * sc),
         contentAlignment = Alignment.Center,
     ) {
         if (dots) {
@@ -362,9 +442,9 @@ private fun PillOrDots(l: Launcher, pager: PagerState, modifier: Modifier) {
             }
         } else {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Glyph(G.Search, ink, 14.dp, stroke = 2.4f)
-                Spacer(Modifier.width(5.dp))
-                BasicText("Search", style = Ios.callout.copy(color = ink, fontSize = 14.sp, fontWeight = androidx.compose.ui.text.font.FontWeight.Medium))
+                Glyph(G.Search, ink, 14.dp * sc, stroke = 2.4f)
+                Spacer(Modifier.width(5.dp * sc))
+                BasicText(tr("Search"), style = Ios.callout.copy(color = ink, fontSize = 14.5.sp * sc, fontWeight = androidx.compose.ui.text.font.FontWeight.Medium))
             }
         }
     }
@@ -382,10 +462,11 @@ private fun Dock(l: Launcher, m: GridMetrics, modifier: Modifier) {
     ) {
         val items = l.store.dock
         val n = items.size.coerceAtLeast(1)
-        val slot = maxWidth / n
+        // dock icons sit on the grid's column pitch, centred (a full dock lines up with the columns)
+        val start = (maxWidth - m.colW * (n - 1) - m.icon) / 2
         items.forEachIndexed { i, item ->
             key(item.id) {
-                val tx = with(density) { (slot * i + (slot - m.icon) / 2).toPx() }
+                val tx = with(density) { (start + m.colW * i).toPx() }
                 val ax by animateFloatAsState(tx, spring(0.85f, 420f), label = "dx")
                 val y = (m.dockH - m.icon) / 2
                 ItemCell(item, m, inDock = true, modifier = Modifier.offset { IntOffset(ax.roundToInt(), with(density) { y.roundToPx() }) })
@@ -397,11 +478,22 @@ private fun Dock(l: Launcher, m: GridMetrics, modifier: Modifier) {
 @Composable
 private fun EditTopBar(l: Launcher, m: GridMetrics) {
     AnimatedVisibility(l.editMode, enter = fadeIn(), exit = fadeOut()) {
-        Box(Modifier.fillMaxWidth().padding(top = m.topInset + 2.dp, start = 16.dp, end = 16.dp)) {
-            GlassPillButton("Edit", Modifier.align(Alignment.CenterStart)) { l.editMenuOpen = true }
-            GlassPillButton("Done", Modifier.align(Alignment.CenterEnd), bold = true) { l.exitEdit() }
+        // iOS 26: 63×30pt capsules, 25pt in from the screen edges
+        Box(Modifier.fillMaxWidth().padding(top = m.topInset + 4.dp, start = 25.dp * m.scale, end = 25.dp * m.scale)) {
+            GlassIconPill(G.Brush, Modifier.align(Alignment.CenterStart), m.scale) { l.editMenuOpen = true }
+            GlassIconPill(G.Check, Modifier.align(Alignment.CenterEnd), m.scale) { l.exitEdit() }
         }
     }
+}
+
+/** iOS 26 edit-mode button: a short glass capsule holding a glyph (brush / checkmark). */
+@Composable
+fun GlassIconPill(g: G, modifier: Modifier = Modifier, sc: Float = 1f, onClick: () -> Unit) {
+    val ink = if (LocalDark.current) Color.White else Color(0xFF1C1C1E)
+    Box(
+        modifier.size(63.dp * sc, 30.dp * sc).glass(Capsule).tapOnly(onClick),
+        contentAlignment = Alignment.Center,
+    ) { Glyph(g, ink, 19.dp * sc, stroke = if (g == G.Check) 3f else 2.6f) }
 }
 
 @Composable
@@ -475,7 +567,7 @@ private fun DragLayer(l: Launcher, m: GridMetrics) {
             is AppItem -> IconImage(l.app(item.key), m.icon)
             is FolderItem -> Box(Modifier.size(m.icon).glass(m.folderRadius)) { FolderTileContent(item.apps, m.icon) }
             is WidgetItem -> CompositionLocalProvider(LocalThumbnail provides true) {
-                WidgetContent(item, m.widgetSize(item.spanX, item.spanY), m.icon * 0.37f)
+                WidgetContent(item, m.widgetSize(item.spanX, item.spanY), m.widgetRadius)
             }
         }
     }
@@ -486,11 +578,6 @@ private fun DragLayer(l: Launcher, m: GridMetrics) {
 @Composable
 private inline fun WallpaperGate(l: Launcher, onNotReady: () -> Unit) {
     if (l.store.pages.isEmpty()) {
-        val wp = l.glass.wallpaper
-        Canvas(Modifier.fillMaxSize()) {
-            if (wp != null) drawImage(wp.sharp, dstSize = IntSize(size.width.roundToInt(), size.height.roundToInt()))
-            else drawRect(Color(0xFF1C1C1E))
-        }
         onNotReady()
     }
 }

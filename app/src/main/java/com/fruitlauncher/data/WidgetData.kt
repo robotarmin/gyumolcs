@@ -83,8 +83,10 @@ class WidgetHost(context: Context) {
 
 @Immutable
 data class Weather(val city: String, val temp: Int, val code: Int, val isDay: Boolean, val high: Int, val low: Int, val updated: Long) {
-    val condition: String get() = when (code) {
-        0 -> if (isDay) "Sunny" else "Clear"
+    val condition: String get() = conditionEn.let { if (it.startsWith("weather|")) com.fruitlauncher.tr(it.removePrefix("weather|"), "weather") else com.fruitlauncher.tr(it) }
+
+    private val conditionEn: String get() = when (code) {
+        0 -> if (isDay) "Sunny" else "weather|Clear"
         1 -> "Mostly Clear"
         2 -> "Partly Cloudy"
         3 -> "Cloudy"

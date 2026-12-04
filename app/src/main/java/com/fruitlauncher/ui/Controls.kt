@@ -51,7 +51,7 @@ fun Group(header: String? = null, footer: String? = null, content: @Composable C
             Modifier
                 .fillMaxWidth()
                 .clip(RoundedCornerShape(26.dp))
-                .background(if (dark) Color(0xFF1C1C1E).copy(alpha = 0.85f) else Color.White.copy(alpha = 0.85f)),
+                .background(if (dark) Color.White.copy(alpha = 0.09f) else Color.White.copy(alpha = 0.55f)),
             content = content,
         )
         if (footer != null) BasicText(

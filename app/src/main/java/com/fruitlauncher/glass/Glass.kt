@@ -53,6 +53,12 @@ class GlassEnv {
     var dark by mutableStateOf(false)
     var reduceTransparency by mutableStateOf(false)
 
+    /**
+     * Scale of the zoomed-out Home Screen while the wallpaper chooser is open. The wallpaper is
+     * drawn at the same scale, so glass maps its on-screen position back to wallpaper space.
+     */
+    var previewScale by mutableFloatStateOf(1f)
+
     /** 0 = sharp wallpaper behind the glass, 1 = background is already blurred (overlays, App Library). */
     var backdropBlur by mutableFloatStateOf(0f)
 
@@ -209,8 +215,9 @@ fun Modifier.glass(
 ): Modifier = composed {
     val env = LocalGlass.current
     val origin = remember { mutableStateOf(Offset.Zero) }
+    val coords = remember { arrayOfNulls<androidx.compose.ui.layout.LayoutCoordinates>(1) }
     this
-        .onGloballyPositioned { origin.value = it.positionInWindow() }
+        .onGloballyPositioned { coords[0] = it; origin.value = it.positionInWindow() }
         .drawWithCache {
             val shader = env.shader
             val brush = ShaderBrush(shader)
@@ -229,7 +236,16 @@ fun Modifier.glass(
                 shader.setInputShader("sharp", env.sharpShader() ?: wall)
                 shader.setFloatUniform("uFrost", env.frost(kind))
                 shader.setFloatUniform("uSize", size.width, size.height)
-                val o = origin.value
+                // read the state first: that subscribes this draw to position changes (e.g. a menu's
+                // open animation), otherwise the recorded sample spot goes stale; then take the live value
+                val tracked = origin.value
+                var o = coords[0]?.takeIf { it.isAttached }?.positionInWindow() ?: tracked
+                val ps = env.previewScale
+                if (ps < 0.999f) {
+                    val cx = env.screenW / 2f
+                    val cy = env.screenH / 2f
+                    o = Offset((o.x - cx) / ps + cx, (o.y - cy) / ps + cy)
+                }
                 shader.setFloatUniform("uOrigin", o.x, o.y)
                 shader.setFloatUniform("uRadius", rPx)
                 shader.setFloatUniform("uTint", tint.red, tint.green, tint.blue, tint.alpha)

@@ -128,14 +128,14 @@ fun NotificationBadge(count: Int, modifier: Modifier = Modifier) {
 
 @Composable
 fun MinusBadge(onClick: () -> Unit, modifier: Modifier = Modifier) {
-    val dark = LocalDark.current
+    // iOS 26: light gray glass disc with a black bar, regardless of appearance
     Box(
         modifier
-            .size(24.dp)
-            .glass(12.dp, GlassKind.Thick)
+            .size(26.dp)
+            .glass(13.dp, GlassKind.Thick, tintOverride = Color(0xE89C9CA1))
             .tapOnly(onClick),
         contentAlignment = Alignment.Center,
-    ) { Glyph(G.Minus, if (dark) Color.White else Color.Black, 14.dp, stroke = 2.6f) }
+    ) { Glyph(G.Minus, Color.Black, 15.dp, stroke = 2.8f) }
 }
 
 /** Rotation for the iOS "jiggle" in edit mode, per-item phase. */
@@ -263,7 +263,10 @@ fun AppCell(item: AppItem, iconSize: Dp, labelWidth: Dp, showLabel: Boolean, inD
                 Modifier
                     .registerItem(item.id)
                     .onPlaced { coords.value = it }
-                    .graphicsLayer { if (folderHover) { scaleX = 0.8f; scaleY = 0.8f } }
+                    .graphicsLayer {
+                        if (folderHover) { scaleX = 0.8f; scaleY = 0.8f }
+                        alpha = if (l.homeGesture.hiddenId == item.id) 0f else 1f
+                    }
                     .itemGestures(
                         editMode = { l.editMode },
                         onTap = { if (!l.editMode && app != null) l.launch(app, coords.value.windowRect()) },
@@ -281,7 +284,7 @@ fun AppCell(item: AppItem, iconSize: Dp, labelWidth: Dp, showLabel: Boolean, inD
                 pressed = pressed.value,
             )
             if (badge > 0 && !l.editMode) NotificationBadge(badge, Modifier.align(Alignment.TopEnd).offset(8.dp, (-8).dp))
-            if (l.editMode && !hidden) MinusBadge({ l.askRemove(item) }, Modifier.align(Alignment.TopStart).offset((-8).dp, (-8).dp))
+            if (l.editMode && !hidden) MinusBadge({ l.askRemove(item) }, Modifier.align(Alignment.TopStart).offset((-10).dp, (-10).dp))
         }
         if (showLabel) {
             Spacer(Modifier.height(5.dp))
@@ -345,7 +348,7 @@ fun FolderCell(item: FolderItem, iconSize: Dp, labelWidth: Dp, showLabel: Boolea
                     ),
             ) { FolderTileContent(item.apps, iconSize) }
             if (badge > 0 && !l.editMode) NotificationBadge(badge, Modifier.align(Alignment.TopEnd).offset(8.dp, (-8).dp))
-            if (l.editMode && !hidden) MinusBadge({ l.askRemove(item) }, Modifier.align(Alignment.TopStart).offset((-8).dp, (-8).dp))
+            if (l.editMode && !hidden) MinusBadge({ l.askRemove(item) }, Modifier.align(Alignment.TopStart).offset((-10).dp, (-10).dp))
         }
         if (showLabel) {
             Spacer(Modifier.height(5.dp))

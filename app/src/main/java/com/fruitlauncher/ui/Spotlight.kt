@@ -1,5 +1,7 @@
 package com.fruitlauncher.ui
 
+import com.fruitlauncher.tr
+import com.fruitlauncher.trf
 import android.app.SearchManager
 import android.content.Intent
 import android.net.Uri
@@ -48,6 +50,9 @@ import com.fruitlauncher.glass.GlassKind
 import com.fruitlauncher.glass.glass
 import kotlinx.coroutines.delay
 import java.text.DecimalFormat
+import android.speech.RecognizerIntent
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 
 @Composable
 fun SpotlightOverlay(l: Launcher, m: GridMetrics) {
@@ -64,19 +69,26 @@ fun SpotlightOverlay(l: Launcher, m: GridMetrics) {
         val results = remember(apps, q) { rank(apps, q) }
         val calc = remember(q) { Calc.eval(q) }
         val close = { l.spotlightOpen = false }
+        val voice = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { r ->
+            r.data?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)?.firstOrNull()?.let { q = it }
+        }
+        val mic = {
+            val i = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
+                .putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_WEB_SEARCH)
+            runCatching { voice.launch(i) }
+            Unit
+        }
 
         Box(Modifier.fillMaxSize()) {
             Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.18f)).tapOnly(close))
-            Column(Modifier.fillMaxSize().imePadding().navigationBarsPadding().padding(top = m.topInset + 12.dp, bottom = 10.dp)) {
+            Column(Modifier.fillMaxSize().imePadding().navigationBarsPadding().padding(top = m.topInset + 12.dp, bottom = 10.dp * m.scale)) {
                 LazyColumn(
                     Modifier.weight(1f).fillMaxWidth(),
                     contentPadding = PaddingValues(horizontal = 16.dp, vertical = 6.dp),
                     verticalArrangement = Arrangement.spacedBy(14.dp),
                 ) {
-                    if (q.isBlank()) {
-                        item { SectionTitle("Suggestions") }
-                        item { AppGridCard(l, m, suggestedApps(l, 8)) }
-                    } else {
+                    // iOS 26 shows nothing above the field until you type
+                    if (q.isNotBlank()) {
                         if (calc != null) item {
                             Card {
                                 Column(Modifier.padding(16.dp)) {
@@ -86,20 +98,20 @@ fun SpotlightOverlay(l: Launcher, m: GridMetrics) {
                             }
                         }
                         results.firstOrNull()?.let { top ->
-                            item { SectionTitle("Top Hit") }
+                            item { SectionTitle(tr("Top Hit")) }
                             item { Card { AppRow(l, top) } }
                         }
                         if (results.size > 1) {
-                            item { SectionTitle("Apps") }
+                            item { SectionTitle(tr("Apps")) }
                             item { AppGridCard(l, m, results.drop(1).take(8)) }
                         }
-                        item { SectionTitle("Search") }
+                        item { SectionTitle(tr("Search")) }
                         item {
                             Card {
                                 Column {
-                                    ActionRow(G.Search, "Search Web for “${q.trim()}”") { webSearch(l, q); close() }
+                                    ActionRow(G.Search, trf("Search Web for “%s”", q.trim())) { webSearch(l, q); close() }
                                     Box(Modifier.padding(start = 52.dp).fillMaxWidth().height(0.5.dp).background(Ios.separator(LocalDark.current)))
-                                    ActionRow(G.Plus, "Search in Play Store") {
+                                    ActionRow(G.Plus, tr("Search in Play Store")) {
                                         l.activity.safeStart(Intent(Intent.ACTION_VIEW, Uri.parse("market://search?q=" + Uri.encode(q.trim()))))
                                         close()
                                     }
@@ -108,14 +120,10 @@ fun SpotlightOverlay(l: Launcher, m: GridMetrics) {
                         }
                     }
                 }
-                Row(Modifier.padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
-                    SearchField(q, { q = it }, "Search", fr, Modifier.weight(1f), height = 48.dp) {
+                Row(Modifier.padding(horizontal = 8.dp * m.scale), verticalAlignment = Alignment.CenterVertically) {
+                    SearchField(q, { q = it }, tr("Search"), fr, Modifier.weight(1f), height = 46.dp * m.scale, onMic = mic, sc = m.scale) {
                         val top = results.firstOrNull()
                         if (q.isNotBlank() && top != null) l.launch(top, null) else if (q.isNotBlank()) { webSearch(l, q); close() }
-                    }
-                    Spacer(Modifier.width(10.dp))
-                    Box(Modifier.size(48.dp).glass(24.dp).tapOnly(close), contentAlignment = Alignment.Center) {
-                        Glyph(G.Close, cardInk(LocalDark.current), 18.dp, stroke = 2.4f)
                     }
                 }
             }
@@ -178,7 +186,7 @@ private fun AppRow(l: Launcher, app: AppInfo) {
         Column {
             val ink = cardInk(LocalDark.current)
             BasicText(app.label, style = Ios.headline.copy(color = ink, fontSize = 17.sp), maxLines = 1, overflow = TextOverflow.Ellipsis)
-            BasicText(if (app.isWork) "Work App" else "App", style = Ios.footnote.copy(color = ink.copy(alpha = 0.6f)))
+            BasicText(if (app.isWork) tr("Work App") else tr("App"), style = Ios.footnote.copy(color = ink.copy(alpha = 0.6f)))
         }
     }
 }

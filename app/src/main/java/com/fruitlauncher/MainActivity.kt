@@ -21,11 +21,13 @@ import androidx.core.view.WindowInsetsControllerCompat
 import androidx.lifecycle.lifecycleScope
 import com.fruitlauncher.glass.MotionLight
 import com.fruitlauncher.glass.Wallpapers
+import com.fruitlauncher.ui.GestureNavContract
 import com.fruitlauncher.ui.Launcher
 import com.fruitlauncher.ui.LauncherRoot
 import com.fruitlauncher.ui.Sheet
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.asCoroutineDispatcher
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -39,21 +41,36 @@ class MainActivity : ComponentActivity() {
     private val locationPerm = registerForActivityResult(ActivityResultContracts.RequestPermission()) { refreshWeather(force = true) }
     private val calendarPerm = registerForActivityResult(ActivityResultContracts.RequestPermission()) { }
     private val roleRequest = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { }
+    private var photoCallback: ((android.graphics.Bitmap?) -> Unit)? = null
     private val photoPicker = registerForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
-        uri ?: return@registerForActivityResult
+        val cb = photoCallback ?: return@registerForActivityResult
+        photoCallback = null
+        if (uri == null) return@registerForActivityResult
+        val w = launcher.glass.screenW.toInt()
+        val h = launcher.glass.screenH.toInt()
         lifecycleScope.launch {
-            val ok = withContext(Dispatchers.IO) {
-                runCatching {
-                    contentResolver.openInputStream(uri)!!.use { input ->
-                        Wallpapers.customFile(this@MainActivity).outputStream().use { input.copyTo(it) }
-                    }
-                }.isSuccess
-            }
-            if (ok) {
-                launcher.settings.customWallpaper = true
-                reloadWallpaper()
-            }
+            cb(withContext(Dispatchers.IO) { Wallpapers.decodeUri(this@MainActivity, uri, w, h) })
         }
+    }
+
+    private val wm by lazy { WallpaperManager.getInstance(this) }
+    /**
+     * The wallpaper gets its own thread: on the shared pool it queued behind rendering every app
+     * icon at startup, and the glass showed a flat fallback for seconds.
+     */
+    private val wallpaperDispatcher = java.util.concurrent.Executors.newSingleThreadExecutor { r ->
+        Thread(r, "wallpaper").apply { priority = Thread.MAX_PRIORITY }
+    }.asCoroutineDispatcher()
+    /** System wallpaper id the glass bitmap was made from; a change means the user set a new one. */
+    private var wallpaperId = Int.MIN_VALUE
+    private var wallpaperReadable = false
+    /** Wallpaper this launcher set, kept for the glass if the system pixels can't be read back. */
+    private var ownWallpaper: Pair<Int, com.fruitlauncher.glass.WallpaperBitmaps>? = null
+    /** Screen-sized wallpaper before zooming, so a zoom change only re-prepares it. */
+    private var rawWallpaper: android.graphics.Bitmap? = null
+    private var zoomJob: Job? = null
+    private val colorsListener = WallpaperManager.OnColorsChangedListener { _, which ->
+        if (which and WallpaperManager.FLAG_SYSTEM != 0) reloadWallpaper()
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -61,6 +78,8 @@ class MainActivity : ComponentActivity() {
         WindowCompat.setDecorFitsSystemWindows(window, false)
 
         launcher = Launcher(this, lifecycleScope)
+        I18n.apply(launcher.settings.language)
+        Wallpapers.zoom = launcher.settings.wallpaperZoom
         motion = MotionLight(this, launcher.glass)
 
         // A launcher must never finish on Back.
@@ -70,6 +89,8 @@ class MainActivity : ComponentActivity() {
         launcher.glass.screenW = bounds.width().toFloat()
         launcher.glass.screenH = bounds.height().toFloat()
         reloadWallpaper()
+        wm.addOnColorsChangedListener(colorsListener, android.os.Handler(mainLooper))
+        window.decorView.post { centerWallpaper() }
 
         launcher.repo.onAppsChanged = { list -> onAppsLoaded(list) }
         launcher.repo.start()
@@ -108,8 +129,11 @@ class MainActivity : ComponentActivity() {
             return
         }
         if (fromNewIntent && intent.action == Intent.ACTION_MAIN && intent.hasCategory(Intent.CATEGORY_HOME)) {
+            // set by the recents provider (Trebuchet) when returning home with a swipe-up gesture
+            val contract = GestureNavContract.from(intent)
             val alreadyOnHome = hasWindowFocus() && (intent.flags and Intent.FLAG_ACTIVITY_BROUGHT_TO_FRONT) == 0
-            launcher.onHomePressed(alreadyOnHome)
+            launcher.onHomePressed(alreadyOnHome && contract == null)
+            if (contract != null) launcher.homeGesture.handle(contract)
         }
     }
 
@@ -124,8 +148,17 @@ class MainActivity : ComponentActivity() {
         if (launcher.drag.active) launcher.drag.end()
     }
 
+    override fun onConfigurationChanged(newConfig: android.content.res.Configuration) {
+        super.onConfigurationChanged(newConfig)
+        // "System" language follows a system locale change
+        I18n.apply(launcher.settings.language)
+    }
+
     override fun onResume() {
         super.onResume()
+        val id = runCatching { wm.getWallpaperId(WallpaperManager.FLAG_SYSTEM) }.getOrDefault(-1)
+        if (id != wallpaperId || Wallpapers.canReadSystem() != wallpaperReadable) reloadWallpaper()
+        centerWallpaper()
         updateMotion()
         refreshWeather()
     }
@@ -137,6 +170,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onDestroy() {
         super.onDestroy()
+        wm.removeOnColorsChangedListener(colorsListener)
         launcher.repo.stop()
     }
 
@@ -176,28 +210,89 @@ class MainActivity : ComponentActivity() {
 
     fun requestCalendar() = calendarPerm.launch(Manifest.permission.READ_CALENDAR)
 
-    fun pickWallpaper() = photoPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+    fun pickPhoto(cb: (android.graphics.Bitmap?) -> Unit) {
+        photoCallback = cb
+        photoPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+    }
 
-    fun reloadWallpaper() {
-        wallpaperJob?.cancel()
-        val s = launcher.settings
-        val w = launcher.glass.screenW.toInt()
-        val h = launcher.glass.screenH.toInt()
-        wallpaperJob = lifecycleScope.launch {
-            val wp = withContext(Dispatchers.Default) { Wallpapers.load(this@MainActivity, s.wallpaperPreset, s.customWallpaper, w, h) }
-            launcher.glass.wallpaper = wp
-            WindowInsetsControllerCompat(window, window.decorView).isAppearanceLightStatusBars = wp.luminance > 0.72f
-            if (s.applyToSystem) applySystemWallpaper()
+    /** Opens the "All files access" page so the launcher can read the system wallpaper. */
+    fun requestWallpaperAccess() {
+        safeStart(Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION, android.net.Uri.parse("package:$packageName")))
+    }
+
+    /** The system draws the wallpaper behind the window; iOS has no parallax, so keep it centred. */
+    private fun centerWallpaper() {
+        val token = window.decorView.windowToken ?: return
+        runCatching {
+            wm.setWallpaperOffsetSteps(0f, 0f)
+            wm.setWallpaperOffsets(token, 0.5f, 0.5f)
         }
     }
 
-    fun applySystemWallpaper() {
-        val wp = launcher.glass.wallpaper ?: return
-        lifecycleScope.launch(Dispatchers.IO) {
-            runCatching {
-                WallpaperManager.getInstance(this@MainActivity)
-                    .setBitmap(wp.sharp.asAndroidBitmap(), null, true, WallpaperManager.FLAG_SYSTEM or WallpaperManager.FLAG_LOCK)
+    /** Re-reads the system wallpaper for the glass (the window itself shows the real one). */
+    fun reloadWallpaper() {
+        wallpaperJob?.cancel()
+        val w = launcher.glass.screenW.toInt()
+        val h = launcher.glass.screenH.toInt()
+        val id = runCatching { wm.getWallpaperId(WallpaperManager.FLAG_SYSTEM) }.getOrDefault(-1)
+        wallpaperId = id
+        wallpaperReadable = Wallpapers.canReadSystem()
+        wallpaperJob = lifecycleScope.launch {
+            // instant: the blur cached for this wallpaper (only the small file, a few ms)
+            if (launcher.glass.wallpaper == null) {
+                withContext(wallpaperDispatcher) { Wallpapers.loadCache(this@MainActivity, id) }?.let { launcher.glass.wallpaper = it }
             }
+            val own = ownWallpaper?.takeIf { it.first == id }?.second
+            // right after a wallpaper change the system may still be writing the file: retry a few
+            // times (keeping the current blur) before falling back to the colour stand-in
+            val readable = Wallpapers.canReadSystem() && wm.wallpaperInfo == null
+            var sys: com.fruitlauncher.glass.WallpaperBitmaps? = null
+            for (attempt in 0 until (if (readable) 4 else 1)) {
+                if (attempt > 0) kotlinx.coroutines.delay(700L * attempt)
+                sys = withContext(wallpaperDispatcher) {
+                    Wallpapers.loadSystem(this@MainActivity, w, h)?.let { raw ->
+                        rawWallpaper = raw
+                        Wallpapers.prepare(raw).also { Wallpapers.saveCache(this@MainActivity, id, it) }
+                    }
+                }
+                if (sys != null) break
+            }
+            val wp = sys ?: own ?: withContext(wallpaperDispatcher) { Wallpapers.prepare(Wallpapers.fromSystemColors(this@MainActivity, w, h)) }
+            launcher.glass.wallpaper = wp
+            WindowInsetsControllerCompat(window, window.decorView).isAppearanceLightStatusBars = wp.luminance > 0.72f
+        }
+    }
+
+    /** Wallpaper zoom slider: re-prepares the glass/blur copy at the new zoom (debounced). */
+    fun setWallpaperZoom(z: Float) {
+        Wallpapers.zoom = z
+        val raw = rawWallpaper ?: return reloadWallpaper()
+        zoomJob?.cancel()
+        zoomJob = lifecycleScope.launch {
+            kotlinx.coroutines.delay(60)
+            val wp = withContext(wallpaperDispatcher) { Wallpapers.prepare(raw) }
+            launcher.glass.wallpaper = wp
+            withContext(wallpaperDispatcher) { Wallpapers.saveCache(this@MainActivity, wallpaperId, wp) }
+        }
+    }
+
+    /** Wallpaper chosen in the launcher becomes the system home + lock screen wallpaper. */
+    fun setSystemWallpaper(bmp: android.graphics.Bitmap, prepared: com.fruitlauncher.glass.WallpaperBitmaps?) {
+        wallpaperJob?.cancel()
+        lifecycleScope.launch {
+            rawWallpaper = bmp
+            val wp = prepared ?: withContext(Dispatchers.Default) { Wallpapers.prepare(bmp) }
+            launcher.glass.wallpaper = wp
+            val id = withContext(Dispatchers.IO) {
+                runCatching {
+                    wm.setBitmap(bmp, null, true, WallpaperManager.FLAG_SYSTEM or WallpaperManager.FLAG_LOCK)
+                }.onFailure { android.util.Log.w("FruitWallpaper", "setBitmap failed", it) }.getOrDefault(-1)
+            }
+            ownWallpaper = id to wp
+            wallpaperId = id
+            // give the system a moment to draw the new wallpaper before the launcher stops covering it
+            kotlinx.coroutines.delay(450)
+            launcher.wallApplying = false
         }
     }
 

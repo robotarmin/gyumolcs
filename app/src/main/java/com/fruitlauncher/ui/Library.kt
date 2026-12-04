@@ -1,5 +1,6 @@
 package com.fruitlauncher.ui
 
+import com.fruitlauncher.tr
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -39,6 +40,10 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.spring
+import kotlin.math.roundToInt
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -89,10 +94,10 @@ fun libraryGroups(l: Launcher): List<LibGroup> {
     val s = l.settings
     val groups = mutableListOf<LibGroup>()
     val suggested = apps.filter { s.score(it.key) > 0 }.sortedByDescending { s.score(it.key) }.take(8)
-    groups += LibGroup("Suggestions", suggested.ifEmpty { apps.take(4) })
-    groups += LibGroup("Recently Added", apps.sortedByDescending { it.installTime }.take(8))
+    groups += LibGroup(tr("Suggestions"), suggested.ifEmpty { apps.take(4) })
+    groups += LibGroup(tr("Recently Added"), apps.sortedByDescending { it.installTime }.take(8))
     apps.groupBy { it.category }
-        .map { (cat, list) -> LibGroup(cat, list.sortedWith(compareByDescending<AppInfo> { s.score(it.key) }.thenBy { it.label.lowercase() })) }
+        .map { (cat, list) -> LibGroup(tr(cat), list.sortedWith(compareByDescending<AppInfo> { s.score(it.key) }.thenBy { it.label.lowercase() })) }
         .sortedWith(compareByDescending<LibGroup> { g -> g.apps.sumOf { s.score(it.key) } }.thenBy { it.title })
         .forEach { groups += it }
     return groups
@@ -167,7 +172,7 @@ fun AppLibraryPage(l: Launcher, m: GridMetrics) {
             val ink = if (dark) Color.White.copy(alpha = 0.85f) else Color(0xFF1C1C1E).copy(alpha = 0.7f)
             Glyph(G.Search, ink, 17.dp, stroke = 2.2f)
             Spacer(Modifier.width(6.dp))
-            BasicText("App Library", style = Ios.body.copy(color = ink, fontWeight = FontWeight.Medium))
+            BasicText(tr("App Library"), style = Ios.body.copy(color = ink, fontWeight = FontWeight.Medium))
         }
     }
 }
@@ -264,42 +269,37 @@ fun LibrarySearchOverlay(l: Launcher, m: GridMetrics) {
         }
         val list = rememberLazyListState()
         val scope = rememberCoroutineScope()
+        // iOS 26 list has no letter headers; the index jumps to each letter's first row
         val headerIndex = remember(sections) {
             var idx = 0
-            sections.associate { (k, v) -> val at = idx; idx += 1 + v.size; k to at }
+            sections.associate { (k, v) -> val at = idx; idx += v.size; k to at }
         }
 
         Box(Modifier.fillMaxSize()) {
             Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.28f)).tapOnly { })
             Column(Modifier.fillMaxSize().padding(top = m.topInset + 8.dp)) {
                 Row(Modifier.padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
-                    SearchField(q, { q = it }, "App Library", fr, Modifier.weight(1f)) {
+                    SearchField(q, { q = it }, tr("App Library"), fr, Modifier.weight(1f)) {
                         filtered.firstOrNull()?.let { l.launch(it, null) }
                     }
                     Spacer(Modifier.width(14.dp))
-                    BasicText("Cancel", Modifier.tapOnly { l.librarySearch = false }, style = Ios.body.copy(color = Color.White))
+                    BasicText(tr("Cancel"), Modifier.tapOnly { l.librarySearch = false }, style = Ios.body.copy(color = Color.White))
                 }
-                Spacer(Modifier.height(10.dp))
+                Spacer(Modifier.height(22.dp))
                 Box(Modifier.weight(1f)) {
                     LazyColumn(
                         state = list,
                         modifier = Modifier.fillMaxSize(),
                         contentPadding = PaddingValues(start = 20.dp, end = 34.dp, bottom = maxOf(ime, nav) + 20.dp),
                     ) {
-                        sections.forEach { (letter, appsIn) ->
-                            item(key = "h$letter") {
-                                if (letter.isNotEmpty()) BasicText(
-                                    letter, Modifier.padding(top = 14.dp, bottom = 4.dp),
-                                    style = Ios.headline.copy(color = Color.White, fontSize = 18.sp),
-                                )
-                            }
+                        sections.forEach { (_, appsIn) ->
                             items(appsIn, key = { it.key.flat() }) { app -> LibraryRow(l, m, app) }
                         }
                     }
                     if (q.isBlank()) {
                         IndexScrubber(
                             letters = sections.map { it.first },
-                            modifier = Modifier.align(Alignment.CenterEnd).padding(end = 4.dp).fillMaxHeight(0.8f),
+                            modifier = Modifier.align(Alignment.CenterEnd).padding(end = 2.dp, top = 12.dp, bottom = maxOf(ime, nav) + 12.dp).fillMaxHeight(),
                         ) { letter ->
                             headerIndex[letter]?.let { scope.launch { list.scrollToItem(it) } }
                         }
@@ -317,7 +317,7 @@ private fun LibraryRow(l: Launcher, m: GridMetrics, app: AppInfo) {
         Row(
             Modifier
                 .fillMaxWidth()
-                .height(64.dp)
+                .height(70.dp)
                 .onPlaced { coords.value = it }
                 .itemGestures(
                     editMode = { false },
@@ -325,18 +325,18 @@ private fun LibraryRow(l: Launcher, m: GridMetrics, app: AppInfo) {
                     onLongPress = {
                         val r = coords.value.windowRect() ?: return@itemGestures
                         val d = l.activity.resources.displayMetrics.density
-                        val ir = androidx.compose.ui.geometry.Rect(r.left, r.top + 10 * d, r.left + 44 * d, r.top + 54 * d)
-                        l.showMenu(MenuTarget(MenuKind.LibraryApp, ir, null, app, iconSize = 44.dp))
+                        val ir = androidx.compose.ui.geometry.Rect(r.left, r.top + 11 * d, r.left + 48 * d, r.top + 59 * d)
+                        l.showMenu(MenuTarget(MenuKind.LibraryApp, ir, null, app, iconSize = 48.dp))
                     },
                     onDragStart = { },
                 ),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            IconImage(app, 44.dp)
-            Spacer(Modifier.width(16.dp))
-            BasicText(app.label, style = Ios.body.copy(color = Color.White, fontSize = 17.sp), maxLines = 1, overflow = TextOverflow.Ellipsis)
+            IconImage(app, 48.dp)
+            Spacer(Modifier.width(18.dp))
+            BasicText(app.label, style = Ios.body.copy(color = Color.White, fontSize = 18.sp), maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
-        Box(Modifier.padding(start = 60.dp).fillMaxWidth().height(0.5.dp).background(Color.White.copy(alpha = 0.18f)))
+        Box(Modifier.padding(start = 66.dp).fillMaxWidth().height(0.5.dp).background(Color.White.copy(alpha = 0.18f)))
     }
 }
 
@@ -366,9 +366,9 @@ fun rank(apps: List<AppInfo>, q: String): List<AppInfo> {
 private fun IndexScrubber(letters: List<String>, modifier: Modifier, onLetter: (String) -> Unit) {
     val all = ('A'..'Z').map { it.toString() } + "#"
     var last by remember { mutableStateOf("") }
-    Column(
+    BoxWithConstraints(
         modifier
-            .width(18.dp)
+            .width(20.dp)
             .pointerInput(letters) {
                 awaitEachGesture {
                     val down = awaitFirstDown()
@@ -388,10 +388,24 @@ private fun IndexScrubber(letters: List<String>, modifier: Modifier, onLetter: (
                     last = ""
                 }
             },
-        verticalArrangement = Arrangement.SpaceEvenly,
-        horizontalAlignment = Alignment.CenterHorizontally,
+        contentAlignment = Alignment.Center,
     ) {
-        all.forEach { BasicText(it, style = Ios.caption.copy(color = Color.White.copy(alpha = 0.9f), fontSize = 11.sp, fontWeight = FontWeight.SemiBold)) }
+        val slot = 17.dp
+        val fit = (maxHeight / slot).toInt()
+        val entries: List<String?> = if (fit >= all.size) all else {
+            // keep every k-th letter, a dot standing in for the ones skipped (as iOS does)
+            val keep = ((fit + 1) / 2).coerceAtLeast(2)
+            val picked = (0 until keep).map { all[(it * (all.size - 1) / (keep - 1).toFloat()).roundToInt()] }.distinct()
+            picked.flatMapIndexed { i, x -> if (i < picked.size - 1) listOf(x, null) else listOf(x) }
+        }
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            entries.forEach { e ->
+                Box(Modifier.height(slot), contentAlignment = Alignment.Center) {
+                    if (e != null) BasicText(e, style = Ios.caption.copy(color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.SemiBold))
+                    else Box(Modifier.size(5.dp).background(Color.White, androidx.compose.foundation.shape.CircleShape))
+                }
+            }
+        }
     }
 }
 
@@ -403,21 +417,25 @@ fun SearchField(
     focus: FocusRequester,
     modifier: Modifier = Modifier,
     height: Dp = 44.dp,
+    onMic: (() -> Unit)? = null,
+    /** Scale for glyphs/text (Spotlight uses the iOS proportions of the screen). */
+    sc: Float = 1f,
     onSubmit: () -> Unit,
 ) {
     val ink = if (LocalDark.current) Color.White else Color(0xFF1C1C1E)
+    val strong = onMic != null
     Row(
-        modifier.height(height).glass(Capsule).padding(horizontal = 14.dp),
+        modifier.height(height).glass(Capsule).padding(horizontal = 14.dp * sc),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Glyph(G.Search, ink.copy(alpha = 0.75f), 18.dp, stroke = 2.2f)
-        Spacer(Modifier.width(8.dp))
+        Glyph(G.Search, ink.copy(alpha = if (strong) 1f else 0.75f), 18.dp * sc, stroke = if (strong) 2.6f else 2.2f)
+        Spacer(Modifier.width(9.dp * sc))
         Box(Modifier.weight(1f)) {
-            if (value.isEmpty()) BasicText(placeholder, style = Ios.body.copy(color = ink.copy(alpha = 0.55f), fontSize = 17.sp))
+            if (value.isEmpty()) BasicText(placeholder, style = Ios.body.copy(color = ink.copy(alpha = 0.5f), fontSize = 17.sp * sc))
             BasicTextField(
                 value, onChange,
                 Modifier.fillMaxWidth().focusRequester(focus),
-                textStyle = Ios.body.copy(color = ink, fontSize = 17.sp),
+                textStyle = Ios.body.copy(color = ink, fontSize = 17.sp * sc),
                 singleLine = true,
                 cursorBrush = SolidColor(Ios.blue),
                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Go),
@@ -427,6 +445,10 @@ fun SearchField(
         if (value.isNotEmpty()) {
             Box(Modifier.size(20.dp).background(Color.White.copy(alpha = 0.35f), Capsule.let { androidx.compose.foundation.shape.CircleShape }).tapOnly { onChange("") }, contentAlignment = Alignment.Center) {
                 Glyph(G.Close, Color.Black.copy(alpha = 0.6f), 11.dp, stroke = 3f)
+            }
+        } else if (onMic != null) {
+            Box(Modifier.size(32.dp * sc).tapOnly(onMic), contentAlignment = Alignment.Center) {
+                Glyph(G.Mic, ink, 21.dp * sc, stroke = 1.9f)
             }
         }
     }
@@ -438,7 +460,7 @@ fun SearchField(
 @Composable
 fun TodayPage(l: Launcher, m: GridMetrics) {
     val nav = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
-    val side = (m.screenW - m.widgetSize(4, 2).width) / 2
+    val top by animateDpAsState(m.gridTop, spring(0.85f, 420f), label = "todayTop")
     Column(
         Modifier
             .fillMaxSize()
@@ -449,29 +471,12 @@ fun TodayPage(l: Launcher, m: GridMetrics) {
                 )
             }
             .verticalScroll(rememberScrollState())
-            .padding(top = m.topInset + 10.dp, bottom = nav + 40.dp),
+            .padding(top = top, bottom = nav + 40.dp),
     ) {
-        val ink = if (LocalDark.current) Color.White else Color(0xFF1C1C1E)
-        Row(
-            Modifier
-                .padding(horizontal = side)
-                .fillMaxWidth()
-                .height(40.dp)
-                .graphicsLayer { alpha = if (l.editMode) 0f else 1f }
-                .glass(Capsule)
-                .tapOnly { if (!l.editMode) l.spotlightOpen = true }
-                .padding(horizontal = 14.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Glyph(G.Search, ink.copy(alpha = 0.7f), 16.dp, stroke = 2.3f)
-            Spacer(Modifier.width(7.dp))
-            BasicText("Search", style = Ios.body.copy(color = ink.copy(alpha = 0.7f)))
-        }
-        Spacer(Modifier.height(18.dp))
         PageGrid(l, l.store.today, m)
         if (l.store.today.items.isEmpty() && !l.editMode) {
             BasicText(
-                "Touch and hold to add widgets",
+                tr("Touch and hold to add widgets"),
                 Modifier.fillMaxWidth().padding(top = 40.dp),
                 style = Ios.callout.copy(color = Color.White.copy(alpha = 0.7f), textAlign = androidx.compose.ui.text.style.TextAlign.Center),
             )
