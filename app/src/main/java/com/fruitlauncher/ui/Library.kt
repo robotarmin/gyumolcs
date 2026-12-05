@@ -182,7 +182,7 @@ private fun LibraryTile(l: Launcher, m: GridMetrics, g: LibGroup, w: Dp) {
     val gap = w * 0.075f
     val big = (w - pad * 2 - gap) / 2
     Column(horizontalAlignment = Alignment.CenterHorizontally) {
-        Box(Modifier.size(w).glass(w * 0.2f).padding(pad)) {
+        Box(Modifier.size(w).glass(w * 0.186f).padding(pad)) {
             val showCluster = g.apps.size > 4
             g.apps.take(if (showCluster) 3 else 4).forEachIndexed { i, app ->
                 LibraryIcon(l, m, app, big, Modifier.offset((big + gap) * (i % 2), (big + gap) * (i / 2)))

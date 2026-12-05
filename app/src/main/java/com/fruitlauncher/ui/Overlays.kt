@@ -189,7 +189,7 @@ private fun ContextMenuOverlay(l: Launcher, m: GridMetrics) {
                     val s = lerp(1f, if (t.item is WidgetItem) 1.04f else 1.12f, prog.value)
                     scaleX = s; scaleY = s
                     shadowElevation = 18f * prog.value
-                    shape = SmoothShape(m.icon * 0.235f)
+                    shape = SmoothShape(m.icon * com.fruitlauncher.glass.Squircle.ICON_RATIO)
                     clip = false
                 },
         ) {
@@ -221,8 +221,8 @@ private fun ContextMenuOverlay(l: Launcher, m: GridMetrics) {
                     scaleX = s; scaleY = s
                     transformOrigin = TransformOrigin(originX, if (below) 0f else 1f)
                 }
-                .glass(28.dp * sc, GlassKind.Thick)
-                .contentBackdrop(l, SmoothShape(28.dp * sc))
+                .glass(33.dp * sc, GlassKind.Thick)
+                .contentBackdrop(l, SmoothShape(33.dp * sc))
                 .padding(vertical = 8.dp * sc),
         ) {
             if (showSizes) {
@@ -425,9 +425,9 @@ private fun FolderOverlay(l: Launcher, m: GridMetrics) {
                     translationY = lerp(o.center.y - pcy, 0f, p)
                 }
                 .onPlaced { l.drag.folderPanel = it }
-                .glass(m.icon * 0.62f, GlassKind.Regular)
+                .glass(m.icon * 0.645f, GlassKind.Regular)
                 // the blurred icons and widgets show through the panel too, like iOS
-                .contentBackdrop(l, androidx.compose.foundation.shape.RoundedCornerShape(m.icon * 0.62f), blur = 22.dp, alpha = { 0.85f }, source = BackdropSource.Home)
+                .contentBackdrop(l, SmoothShape(m.icon * 0.645f), blur = 22.dp, alpha = { 0.85f }, source = BackdropSource.Home)
                 .tapOnly { if (l.editMode) l.exitEdit() },
         ) {
             // while the panel is still tile-sized, it shows the folder tile's mini grid, which fades
@@ -594,8 +594,8 @@ private fun EditMenuPopover(l: Launcher, m: GridMetrics) {
                 Modifier
                     .padding(start = 25.dp * m.scale, top = m.topInset + 4.dp + 30.dp * m.scale + 8.dp)
                     .width(250.dp * sc)
-                    .glass(28.dp * sc, GlassKind.Thick)
-                    .contentBackdrop(l, SmoothShape(28.dp * sc))
+                    .glass(33.5.dp * sc, GlassKind.Thick)
+                    .contentBackdrop(l, SmoothShape(33.5.dp * sc))
                     .padding(vertical = 8.dp * sc),
             ) {
                 val rows = listOf(

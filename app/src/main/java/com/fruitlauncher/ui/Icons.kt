@@ -92,7 +92,7 @@ fun IconImage(app: AppInfo?, size: Dp, modifier: Modifier = Modifier, pressed: B
     Box(
         modifier
             .size(size)
-            .then(if (clear) Modifier.glass(size * 0.225f, GlassKind.Clear) else Modifier)
+            .then(if (clear) Modifier.glass(size * com.fruitlauncher.glass.Squircle.ICON_RATIO, GlassKind.Clear) else Modifier)
             // tiny icons (folder tiles, library clusters) are too small for a visible edge
             .then(if (bmp != null && size >= 28.dp) Modifier.glassEdge(IconShape, size * 0.016f, if (clear) 1.4f else 1f) else Modifier),
     ) {
@@ -260,7 +260,7 @@ fun AppCell(item: AppItem, iconSize: Dp, labelWidth: Dp, showLabel: Boolean, inD
     Column(modifier, horizontalAlignment = Alignment.CenterHorizontally) {
         Spacer(Modifier.height(topPad))
         Box(Modifier.jiggle(jig, item.id, hidden, hoverScale)) {
-            if (folderHover) Box(Modifier.matchParentSizeCompat(iconSize).glass(iconSize * 0.235f))
+            if (folderHover) Box(Modifier.matchParentSizeCompat(iconSize).glass(iconSize * com.fruitlauncher.glass.Squircle.ICON_RATIO))
             IconImage(
                 app, iconSize,
                 Modifier
@@ -332,7 +332,7 @@ fun FolderCell(item: FolderItem, iconSize: Dp, labelWidth: Dp, showLabel: Boolea
                     .size(iconSize)
                     .registerItem(item.id)
                     .onPlaced { coords.value = it }
-                    .glass(iconSize * 0.235f)
+                    .glass(iconSize * com.fruitlauncher.glass.Squircle.ICON_RATIO)
                     .itemGestures(
                         editMode = { l.editMode },
                         onTap = {

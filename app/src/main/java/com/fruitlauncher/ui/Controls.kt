@@ -22,7 +22,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -49,7 +48,7 @@ fun Group(header: String? = null, footer: String? = null, content: @Composable C
         Column(
             Modifier
                 .fillMaxWidth()
-                .clip(RoundedCornerShape(26.dp))
+                .clip(com.fruitlauncher.glass.SmoothShape(26.dp))
                 .background(Color.White.copy(alpha = 0.09f)),
             content = content,
         )
@@ -73,7 +72,7 @@ fun NavRow(label: String, value: String? = null, color: Color? = null, glyph: G?
         verticalAlignment = Alignment.CenterVertically,
     ) {
         if (glyph != null) {
-            Box(Modifier.size(30.dp).background(color ?: Ios.blue, RoundedCornerShape(8.dp)), contentAlignment = Alignment.Center) {
+            Box(Modifier.size(30.dp).background(color ?: Ios.blue, com.fruitlauncher.glass.IconShape), contentAlignment = Alignment.Center) {
                 Glyph(glyph, Color.White, 18.dp, stroke = 2.1f)
             }
             Spacer(Modifier.width(12.dp))
@@ -200,7 +199,7 @@ fun Segmented(options: List<String>, selected: Int, onSelect: (Int) -> Unit, mod
         modifier
             .fillMaxWidth()
             .height(34.dp)
-            .background(Color(0xFF2C2C2E), RoundedCornerShape(10.dp))
+            .background(Color(0xFF2C2C2E), CircleShape)
             .padding(2.dp),
         horizontalArrangement = Arrangement.spacedBy(2.dp),
     ) {
@@ -210,7 +209,7 @@ fun Segmented(options: List<String>, selected: Int, onSelect: (Int) -> Unit, mod
                 Modifier
                     .weight(1f)
                     .fillMaxHeight()
-                    .then(if (sel) Modifier.shadow(2.dp, RoundedCornerShape(8.dp)).background(Color(0xFF636366), RoundedCornerShape(8.dp)) else Modifier)
+                    .then(if (sel) Modifier.shadow(2.dp, CircleShape).background(Color(0xFF636366), CircleShape) else Modifier)
                     .tapOnly { onSelect(i) },
                 contentAlignment = Alignment.Center,
             ) {

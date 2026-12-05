@@ -71,10 +71,10 @@ data class GridMetrics(
 ) {
     val labelH: Dp get() = if (showLabels) 15.dp else 0.dp
     val iconTop: Dp get() = ((rowH - icon - labelH - (if (showLabels) 5.dp else 0.dp)) / 2).coerceAtLeast(0.dp)
-    val dockRadius: Dp get() = 24.dp * scale
-    val folderRadius: Dp get() = icon * 0.235f
-    /** iOS widget corner (continuous), ~21.7pt. */
-    val widgetRadius: Dp get() = 21.7.dp * scale
+    // corner radii measured on iOS 26 screenshots (pt, continuous corners, see Squircle)
+    val dockRadius: Dp get() = 36.dp * scale
+    val folderRadius: Dp get() = icon * com.fruitlauncher.glass.Squircle.ICON_RATIO
+    val widgetRadius: Dp get() = 28.5.dp * scale
     val pillH: Dp get() = 30.dp * scale
 
     fun cellOffset(c: Cell) = DpOffset(hPad + colW * c.x, rowH * c.y)

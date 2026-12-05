@@ -118,7 +118,7 @@ private fun SheetFrame(
                 .padding(start = 8.dp, end = 8.dp, bottom = nav + 6.dp)
                 .fillMaxWidth()
                 .then(if (full) Modifier.fillMaxHeight(0.9f) else Modifier)
-                .glass(36.dp, GlassKind.Thick)
+                .glass(39.dp, GlassKind.Thick)
                 .tapOnly { },
         ) {
             if (title == null) {
@@ -161,7 +161,7 @@ private fun CustomizeSheet(l: Launcher) {
     val nav = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
     // iOS 26: 9pt from the screen edges (over the gesture bar); clear of 3-button navigation
     val bottom = if (nav <= 32.dp) 9.dp * sc else nav + 6.dp
-    val radius = 30.dp * sc
+    val radius = 39.dp * sc
     val sample = remember {
         l.currentPage()?.items?.firstNotNullOfOrNull { (it as? com.fruitlauncher.data.AppItem)?.let { a -> l.app(a.key) } }
             ?: l.store.dock.firstNotNullOfOrNull { (it as? com.fruitlauncher.data.AppItem)?.let { a -> l.app(a.key) } }
@@ -177,7 +177,7 @@ private fun CustomizeSheet(l: Launcher) {
                 .padding(start = side + 9.dp * sc, end = side + 9.dp * sc, bottom = bottom)
                 .fillMaxWidth()
                 .glass(radius, GlassKind.Thick)
-                .contentBackdrop(l, androidx.compose.foundation.shape.RoundedCornerShape(radius))
+                .contentBackdrop(l, SmoothShape(radius))
                 .tapOnly { }
                 .padding(start = 16.dp * sc, end = 16.dp * sc, top = 18.dp * sc, bottom = 16.dp * sc),
         ) {
@@ -242,7 +242,7 @@ private fun StylePreview(l: Launcher, app: com.fruitlauncher.data.AppInfo?, st: 
         Box(
             Modifier
                 .size(size)
-                .then(if (st == IconStyle.Clear) Modifier.glass(size * 0.225f, GlassKind.Clear) else Modifier)
+                .then(if (st == IconStyle.Clear) Modifier.glass(size * com.fruitlauncher.glass.Squircle.ICON_RATIO, GlassKind.Clear) else Modifier)
                 .then(if (bmp != null) Modifier.glassEdge(com.fruitlauncher.glass.IconShape, size * 0.016f, if (st == IconStyle.Clear) 1.4f else 1f) else Modifier),
             contentAlignment = Alignment.Center,
         ) { bmp?.let { Image(it, null, Modifier.fillMaxSize()) } }
@@ -494,7 +494,7 @@ private fun WidgetAppIcon(a: WidgetApp, size: Dp) {
         WidgetItem.SUGGESTIONS -> Brush.linearGradient(listOf(Color(0xFF7D5CFF), Color(0xFFFF5CA8), Color(0xFFFFB04A))) to G.Grid
         else -> Brush.verticalGradient(listOf(Color.White, Color(0xFFEDEDED))) to G.Pages
     }
-    Box(Modifier.size(size).clip(SmoothShape(size * 0.225f)).background(bg), contentAlignment = Alignment.Center) {
+    Box(Modifier.size(size).clip(SmoothShape(size * com.fruitlauncher.glass.Squircle.ICON_RATIO)).background(bg), contentAlignment = Alignment.Center) {
         Glyph(g, if (a.builtinKind == WidgetItem.CALENDAR) Ios.red else Color.White, size * 0.56f, stroke = 2f)
     }
 }

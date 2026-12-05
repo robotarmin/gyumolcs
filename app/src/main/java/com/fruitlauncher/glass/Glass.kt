@@ -23,6 +23,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ShaderBrush
 import androidx.compose.ui.graphics.asAndroidBitmap
+import androidx.compose.ui.graphics.asComposePath
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInWindow
 import androidx.compose.ui.unit.Dp
@@ -144,7 +145,9 @@ uniform float uFrost;
 uniform float2 uSize;
 uniform float2 uOrigin;
 uniform float2 uScale;
-uniform float uRadius;
+uniform float uExt;
+uniform float uN;
+uniform float uSlack;
 uniform float4 uTint;
 uniform float2 uLight;
 uniform float uRefract;
@@ -157,16 +160,19 @@ uniform float uSat;
 half4 main(float2 fc) {
     float2 hs = uSize * 0.5;
     float2 p = fc - hs;
-    float r = min(uRadius, min(hs.x, hs.y));
-    float2 q = abs(p) - hs + r;
-    float d = length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - r;
-    float aa = clamp(0.5 - d, 0.0, 1.0);
-    if (aa <= 0.0) { return half4(0.0); }
-
+    // continuous corner ~ superellipse quadrant of extent uExt (the exact outline comes from a clip path)
+    float e = min(uExt, min(hs.x, hs.y));
+    float2 q = abs(p) - hs + e;
+    float d;
     float2 n;
-    if (q.x > 0.0 && q.y > 0.0) { n = normalize(q); }
-    else if (q.x > q.y) { n = float2(1.0, 0.0); }
-    else { n = float2(0.0, 1.0); }
+    if (q.x > 0.0 && q.y > 0.0) {
+        float2 qp = pow(q, float2(uN));
+        d = pow(qp.x + qp.y, 1.0 / uN) - e;
+        n = normalize(pow(q, float2(uN - 1.0)));
+    } else if (q.x > q.y) { d = q.x - e; n = float2(1.0, 0.0); }
+    else { d = q.y - e; n = float2(0.0, 1.0); }
+    float aa = clamp(0.5 - d + uSlack, 0.0, 1.0);
+    if (aa <= 0.0) { return half4(0.0); }
     n *= float2(p.x < 0.0 ? -1.0 : 1.0, p.y < 0.0 ? -1.0 : 1.0);
 
     float inside = -d;
@@ -229,13 +235,16 @@ fun Modifier.glass(
             val brush = ShaderBrush(shader)
             val rPx = radius.toPx().coerceAtMost(size.minDimension / 2f)
             val density = density
+            val capsule = rPx >= size.minDimension / 2f - 0.5f
+            val outline = if (capsule) null else Squircle.smoothRect(size.width, size.height, rPx).asComposePath()
             onDrawBehind {
                 val a = alpha()
                 if (a <= 0.001f) return@onDrawBehind
                 val wall = env.wallShader()
                 val tint = tintOverride ?: env.tint(kind)
                 if (wall == null || env.reduceTransparency) {
-                    drawRoundRectSmooth(tint.copy(alpha = if (env.reduceTransparency) tint.alpha else 0.6f), rPx, a)
+                    val fc = tint.copy(alpha = if (env.reduceTransparency) tint.alpha else 0.6f)
+                    if (outline != null) drawPath(outline, fc, alpha = a) else drawRoundRectSmooth(fc, rPx, a)
                     return@onDrawBehind
                 }
                 shader.setInputShader("wall", wall)
@@ -265,7 +274,15 @@ fun Modifier.glass(
                 }
                 shader.setFloatUniform("uOrigin", o.x, o.y)
                 shader.setFloatUniform("uScale", sx, sy)
-                shader.setFloatUniform("uRadius", rPx)
+                if (capsule) {
+                    shader.setFloatUniform("uExt", rPx)
+                    shader.setFloatUniform("uN", 2f)
+                    shader.setFloatUniform("uSlack", 0f)
+                } else {
+                    shader.setFloatUniform("uExt", rPx * 1.575f)
+                    shader.setFloatUniform("uN", 3.6f)
+                    shader.setFloatUniform("uSlack", rPx * 0.05f + 1f)
+                }
                 shader.setFloatUniform("uTint", tint.red, tint.green, tint.blue, tint.alpha)
                 val ang = env.lightAngle
                 shader.setFloatUniform("uLight", cos(ang), sin(ang))
@@ -281,7 +298,8 @@ fun Modifier.glass(
                 shader.setFloatUniform("uDark", 0.35f)
                 shader.setFloatUniform("uDensity", density)
                 shader.setFloatUniform("uSat", if (kind == GlassKind.Thick) 1.15f else 1.3f)
-                drawRect(brush, alpha = a)
+                // fill the exact outline (a convex path fill is cheap on the GPU, unlike a clip to it)
+                if (outline != null) drawPath(outline, brush, alpha = a) else drawRect(brush, alpha = a)
             }
         }
 }
