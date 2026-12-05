@@ -234,12 +234,10 @@ fun LibraryIcon(l: Launcher, m: GridMetrics, app: AppInfo, size: Dp, modifier: M
                     },
                     onDragStart = { local ->
                         val c = coords.value ?: return@itemGestures
-                        val r = c.boundsInWindow()
                         val iconPx = with(l.activity.resources.displayMetrics) { m.icon.value * density }
                         // re-centre the ghost on the finger at home-screen icon size
                         val p = c.localToWindow(local)
                         l.drag.start(AppItem(newId(), app.key), p, p - androidx.compose.ui.geometry.Offset(iconPx / 2, iconPx / 2), Size(iconPx, iconPx), external = true)
-                        @Suppress("UNUSED_VARIABLE") val unused = r
                     },
                     pressed = pressed,
                 ),
@@ -327,7 +325,13 @@ private fun LibraryRow(l: Launcher, m: GridMetrics, app: AppInfo) {
                         val ir = androidx.compose.ui.geometry.Rect(r.left, r.top + 11 * d, r.left + 48 * d, r.top + 59 * d)
                         l.showMenu(MenuTarget(MenuKind.LibraryApp, ir, null, app, iconSize = 48.dp))
                     },
-                    onDragStart = { },
+                    // long-press then move: pull the app out of the list onto the home screen, like the grid
+                    onDragStart = { local ->
+                        val c = coords.value ?: return@itemGestures
+                        val iconPx = with(l.activity.resources.displayMetrics) { m.icon.value * density }
+                        val p = c.localToWindow(local)
+                        l.drag.start(AppItem(newId(), app.key), p, p - androidx.compose.ui.geometry.Offset(iconPx / 2, iconPx / 2), Size(iconPx, iconPx), external = true)
+                    },
                 ),
             verticalAlignment = Alignment.CenterVertically,
         ) {
