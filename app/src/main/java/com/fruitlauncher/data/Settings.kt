@@ -47,6 +47,9 @@ class LauncherSettings(context: Context) {
     var showSearchButton by BoolPref("search_button", true)
     var todayView by BoolPref("today_view", true)
     var useCelsius by StringPref("temp_unit", "auto")
+    /** Home Screen grid size (widgets are up to 4×4, so neither goes below 4). */
+    var gridCols by IntPref("grid_cols", GRID_COLS)
+    var gridRows by IntPref("grid_rows", GRID_ROWS)
 
     // ---- usage stats for Suggestions ----
     private val usage: MutableMap<String, Pair<Int, Long>> = loadUsage()
@@ -95,6 +98,14 @@ class LauncherSettings(context: Context) {
         override fun getValue(thisRef: Any?, property: KProperty<*>) = s.value
         override fun setValue(thisRef: Any?, property: KProperty<*>, value: Boolean) {
             s.value = value; sp.edit { putBoolean(key, value) }
+        }
+    }
+
+    private inner class IntPref(val key: String, def: Int) : ReadWriteProperty<Any?, Int> {
+        val s: MutableState<Int> = mutableStateOf(sp.getInt(key, def))
+        override fun getValue(thisRef: Any?, property: KProperty<*>) = s.value
+        override fun setValue(thisRef: Any?, property: KProperty<*>, value: Int) {
+            s.value = value; sp.edit { putInt(key, value) }
         }
     }
 

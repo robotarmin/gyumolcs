@@ -1,5 +1,6 @@
 package com.fruitlauncher.ui
 
+import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.ui.graphics.asComposeRenderEffect
 import com.fruitlauncher.tr
 import com.fruitlauncher.trf
@@ -237,12 +238,26 @@ fun WidgetContent(item: WidgetItem, size: DpSize, radius: Dp) {
     val edge = if (wstyle() != WStyle.Glass) Modifier.glassEdge(SmoothShape(radius), 1.dp, strength = 0.55f) else Modifier
     // Tinted: the whole widget (its glass too) in the tint colour, like the tinted icons
     val tint = if (s.iconStyle == IconStyle.Tinted) remember(s.tintHue, s.tintSat) { tintEffect(s.tintHue, s.tintSat) } else null
+    // A denser grid makes widgets smaller than their content was laid out for: lay built-in widgets
+    // out at the size they would have on the standard 4×6 grid and scale them down to fit.
+    val m = LocalLauncher.current.metrics
+    val k = if (m == null || item.kind == WidgetItem.ANDROID) 1f else {
+        val refW = m.colW * m.cols / com.fruitlauncher.data.GRID_COLS * (item.spanX - 0.2245f)
+        val refH = m.rowH * (m.rows - 0.5f) / 5.5f * (item.spanY - 0.375f)
+        minOf(1f, size.width / refW, size.height / refH)
+    }
     Box(
         Modifier
             .size(size)
             .then(if (tint != null) Modifier.graphicsLayer { renderEffect = tint } else Modifier)
             .then(edge),
-    ) { WidgetBody(item, size, radius) }
+        contentAlignment = Alignment.Center,
+    ) {
+        if (k < 0.995f) {
+            val inner = DpSize(size.width / k, size.height / k)
+            Box(Modifier.requiredSize(inner).graphicsLayer { scaleX = k; scaleY = k }) { WidgetBody(item, inner, radius / k) }
+        } else WidgetBody(item, size, radius)
+    }
 }
 
 /** Maps brightness onto the tint colour: white content → light tint, see-through glass → dark tinted glass. */

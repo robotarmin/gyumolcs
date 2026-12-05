@@ -68,6 +68,8 @@ data class GridMetrics(
     val vGap: Dp? = null,
     /** Extra margin on each side when the phone-shaped layout is narrower than the screen (tablets). */
     val side: Dp = 0.dp,
+    val cols: Int = GRID_COLS,
+    val rows: Int = com.fruitlauncher.data.GRID_ROWS,
 ) {
     val labelH: Dp get() = if (showLabels) 15.dp else 0.dp
     val iconTop: Dp get() = ((rowH - icon - labelH - (if (showLabels) 5.dp else 0.dp)) / 2).coerceAtLeast(0.dp)
@@ -90,8 +92,10 @@ data class GridMetrics(
      * vertically as horizontally.
      */
     fun today(): GridMetrics {
-        val gap = colW * 0.2245f
-        return copy(rowH = (rowH * 1.625f + gap) / 2, vGap = gap, showLabels = false)
+        // always the iPhone's 4 columns, with square small widgets, whatever the Home Screen grid
+        val cw = colW * cols / GRID_COLS
+        val gap = cw * 0.2245f
+        return copy(colW = cw, cols = GRID_COLS, rowH = (cw * (2 - 0.2245f) + gap) / 2, vGap = gap, showLabels = false)
     }
 }
 
@@ -140,7 +144,7 @@ data class WidgetOption(val spanX: Int, val spanY: Int, val provider: AppWidgetP
 class Launcher(val activity: MainActivity, val scope: CoroutineScope) {
     val settings = LauncherSettings(activity)
     val repo = AppRepository(activity, scope, settings)
-    val store = LayoutStore(activity, scope)
+    val store = LayoutStore(activity, scope).also { it.setGrid(settings.gridCols, settings.gridRows) }
     val glass = GlassEnv()
     val widgets = WidgetHost(activity)
     val weather = WeatherRepo(activity, settings)
@@ -366,7 +370,7 @@ class Launcher(val activity: MainActivity, val scope: CoroutineScope) {
         if (idx < 0) return
         if (list === store.today.items) return
         if (w.kind == WidgetItem.ANDROID && w.widgetId >= 0) runCatching { widgets.host.deleteAppWidgetId(w.widgetId) }
-        list[idx] = AppItem(newId(), app.key)
+        store.replace(w, AppItem(newId(), app.key))
         store.save()
     }
 
@@ -416,8 +420,9 @@ class Launcher(val activity: MainActivity, val scope: CoroutineScope) {
             else -> w.kind
         }
         list[idx] = w.copy(kind = kind, spanX = sx, spanY = sy)
+        // the resized widget keeps its cell; whatever it now covers moves to free cells
         val pi = store.pages.indexOfFirst { it.items === list }
-        if (pi >= 0) store.reflowOverflow(pi)
+        if (pi >= 0) store.reflowOverflow(pi, first = w.id)
         store.save()
     }
 
@@ -468,10 +473,7 @@ class Launcher(val activity: MainActivity, val scope: CoroutineScope) {
                         0 -> { store.remove(folder.id); openFolder = null }
                         // a folder with one app left turns back into that app, as on iOS
                         1 -> {
-                            store.findContainer(folder.id)?.let { c ->
-                                val i = c.indexOfFirst { it.id == folder.id }
-                                if (i >= 0) c[i] = AppItem(com.fruitlauncher.data.newId(), folder.apps.first())
-                            }
+                            store.replace(folder, AppItem(com.fruitlauncher.data.newId(), folder.apps.first()))
                             openFolder = null
                         }
                     }
@@ -512,7 +514,10 @@ class Launcher(val activity: MainActivity, val scope: CoroutineScope) {
         }
         val page = currentPage() ?: visiblePages.firstOrNull() ?: return
         page.items.add(0, w)
-        store.reflowOverflow(store.pages.indexOf(page))
+        // the first free spot that fits; on a full page it takes the top-left and pushes icons on
+        val free = com.fruitlauncher.data.Occupancy.of(page, store.cols, store.rows, except = w.id).firstFree(w.spanX, w.spanY)
+        page.pos[w.id] = free ?: com.fruitlauncher.data.Cell(0, 0)
+        store.reflowOverflow(store.pages.indexOf(page), first = w.id)
         store.save()
         scrollToPageModel(page)
     }
@@ -592,9 +597,7 @@ class Launcher(val activity: MainActivity, val scope: CoroutineScope) {
             val idx = list?.indexOfFirst { it.id == r.id } ?: -1
             if (list != null && idx >= 0 && list !== store.dock) {
                 if (r is WidgetItem && r.kind == WidgetItem.ANDROID && r.widgetId >= 0) runCatching { widgets.host.deleteAppWidgetId(r.widgetId) }
-                list[idx] = w
-                val pi = store.pages.indexOfFirst { it.items === list }
-                if (pi >= 0) store.reflowOverflow(pi)
+                store.replace(r, w)
                 store.save()
                 return
             }

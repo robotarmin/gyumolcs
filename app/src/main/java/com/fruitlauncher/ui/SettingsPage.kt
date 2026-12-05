@@ -175,6 +175,19 @@ private fun LazyListScope.settingsContent(l: Launcher, onReset: () -> Unit) {
     ))
 
     group(tr("Home Screen"), listOf(
+        {
+            val opts = (com.fruitlauncher.data.MIN_COLS..com.fruitlauncher.data.MAX_COLS).toList()
+            ChoiceItem(tr("Columns"), opts.map { "$it" }, opts.indexOf(s.gridCols).coerceAtLeast(0)) { i ->
+                s.gridCols = opts[i]; l.store.setGrid(s.gridCols, s.gridRows)
+            }
+        },
+        {
+            val opts = (com.fruitlauncher.data.MIN_ROWS..com.fruitlauncher.data.MAX_ROWS).toList()
+            ChoiceItem(
+                tr("Rows"), opts.map { "$it" }, opts.indexOf(s.gridRows).coerceAtLeast(0),
+                tr("Icons keep their place; anything outside a smaller grid moves to a free spot."),
+            ) { i -> s.gridRows = opts[i]; l.store.setGrid(s.gridCols, s.gridRows) }
+        },
         { SwitchItem(tr("Show Search Button"), tr("Replaces the page dots above the dock"), s.showSearchButton) { s.showSearchButton = it } },
         { SwitchItem(tr("Large Icons"), tr("Hides app names"), s.largeIcons) { s.largeIcons = it } },
         { SwitchItem(tr("Today View"), tr("Widgets page left of the first Home Screen page"), s.todayView) { s.todayView = it } },
@@ -307,6 +320,29 @@ private fun SegmentedItem(options: List<String>, selected: Int, onSelect: (Int) 
                     shape = SegmentedButtonDefaults.itemShape(i, options.size),
                 ) { Text(label, maxLines = 1, overflow = TextOverflow.Ellipsis) }
             }
+        }
+    }
+}
+
+/** A titled choice between a few values (segmented buttons). */
+@Composable
+private fun ChoiceItem(title: String, options: List<String>, selected: Int, summary: String? = null, onSelect: (Int) -> Unit) {
+    val cs = MaterialTheme.colorScheme
+    Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 14.dp)) {
+        Text(title, style = MaterialTheme.typography.bodyLarge, color = cs.onSurface)
+        Spacer(Modifier.size(10.dp))
+        SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
+            options.forEachIndexed { i, label ->
+                SegmentedButton(
+                    selected = i == selected,
+                    onClick = { onSelect(i) },
+                    shape = SegmentedButtonDefaults.itemShape(i, options.size),
+                ) { Text(label, maxLines = 1) }
+            }
+        }
+        if (summary != null) {
+            Spacer(Modifier.size(8.dp))
+            Text(summary, style = MaterialTheme.typography.bodyMedium, color = cs.onSurfaceVariant)
         }
     }
 }

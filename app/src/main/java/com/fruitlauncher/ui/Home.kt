@@ -219,15 +219,17 @@ private fun rememberMetrics(l: Launcher, w: Dp, h: Dp): GridMetrics {
     val nav = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
     val large = l.settings.largeIcons
     val edit = l.editMode
-    return remember(w, h, top, nav, large, edit) {
+    val cols = l.settings.gridCols.coerceIn(com.fruitlauncher.data.MIN_COLS, com.fruitlauncher.data.MAX_COLS)
+    val rows = l.settings.gridRows.coerceIn(com.fruitlauncher.data.MIN_ROWS, com.fruitlauncher.data.MAX_ROWS)
+    return remember(w, h, top, nav, large, edit, cols, rows) {
         // The layout is the iPhone's (375pt wide) scaled to the screen width. When that is too tall
         // for the screen (short 16:9 phones, tablets, foldables), shrink it until six rows of icons
         // with labels fit, and centre it with equal side margins.
         var s = w.value / 375f
-        var m = homeMetrics(w, h, top, nav, large, edit, s)
+        var m = homeMetrics(w, h, top, nav, large, edit, s, cols, rows)
         repeat(60) {
             if (m.fits) return@remember m.metrics
-            val next = homeMetrics(w, h, top, nav, large, edit, s * 0.98f)
+            val next = homeMetrics(w, h, top, nav, large, edit, s * 0.98f, cols, rows)
             // labels keep their text size, so below some scale shrinking stops helping
             if (!next.canFit) return@remember m.metrics
             s *= 0.98f
@@ -239,12 +241,12 @@ private fun rememberMetrics(l: Launcher, w: Dp, h: Dp): GridMetrics {
 
 private class Fit(val metrics: GridMetrics, val fits: Boolean, val canFit: Boolean)
 
-private fun homeMetrics(w: Dp, h: Dp, top: Dp, nav: Dp, large: Boolean, edit: Boolean, s: Float): Fit {
+private fun homeMetrics(w: Dp, h: Dp, top: Dp, nav: Dp, large: Boolean, edit: Boolean, s: Float, cols: Int, rows: Int): Fit {
     val side = ((w - 375.dp * s) / 2).coerceAtLeast(0.dp)
-    val base = 63.dp * s
-    val icon = if (large) base * 1.1f else base
-    val colW = 87.3.dp * s
-    val hPad = side + 25.dp * s - (colW - base) / 2
+    // the iPhone's 4 columns span 349pt; more columns share that width (icons shrink with them)
+    val colW = 349.2.dp * s / cols
+    var base = minOf(63.dp * s, colW * 0.7216f)
+    val hPad = side + (375.dp * s - colW * cols) / 2
     val dockMargin = 11.4.dp * s
     val dockH = 91.dp * s
     // gesture navigation: the dock floats 11.4pt above the bottom edge like iOS (the handle overlaps it)
@@ -255,21 +257,27 @@ private fun homeMetrics(w: Dp, h: Dp, top: Dp, nav: Dp, large: Boolean, edit: Bo
     val firstIcon = max((68.dp * s).value, (top + 14.dp).value).dp
     // grid bottom = firstIcon + 5.5·rowH + (icon + label)/2 must clear the search pill
     val limit = h - pillCenter - 15.dp * s - 18.dp * s
-    val rowH = minOf(95.4.dp * s, (limit - firstIcon - (base + labelBlock) / 2) / 5.5f)
+    // six rows span the iPhone's height; other counts share the same height
+    val span = rows - 0.5f
+    val rowH = minOf(95.4.dp * s * 5.5f / span, (limit - firstIcon - (base + labelBlock) / 2) / span)
     // rows may tighten (iPhone SE style), but an icon must not touch the label above it
     val need = base + labelBlock + 4.dp * s
     val fits = rowH >= need
-    val canFit = 95.4.dp * s >= need
+    val canFit = 95.4.dp * s * 5.5f / span >= need
+    // many rows: the icons shrink to fit their row (rather than the whole layout narrowing)
+    if (!canFit) base = maxOf(24.dp, rowH - labelBlock - 4.dp * s)
+    val icon = if (large) base * 1.1f else base
     val iconTop = ((rowH - base - labelBlock) / 2).coerceAtLeast(0.dp)
     var gridTop = firstIcon - iconTop
     // edit mode: make room for the brush / checkmark pills above the first row's minus badges
     if (edit) gridTop += max(0f, (top + 4.dp + 30.dp * s + 8.dp - (gridTop + iconTop - 10.dp)).value).dp
-    val gridH = rowH * GRID_ROWS
+    val gridH = rowH * rows
     return Fit(
         GridMetrics(
             screenW = w, screenH = h, hPad = hPad, colW = colW, rowH = rowH, icon = icon,
             gridTop = gridTop, gridH = gridH, dockH = dockH, dockMargin = dockMargin, dockBottom = dockBottom,
             pillCenterFromBottom = pillCenter, showLabels = !large, topInset = top, scale = s, side = side,
+            cols = cols, rows = rows,
         ),
         fits, canFit,
     )
@@ -371,8 +379,10 @@ private fun HomePage(l: Launcher, page: PageModel, m: GridMetrics) {
 @Composable
 fun PageGrid(l: Launcher, page: PageModel, m: GridMetrics, modifier: Modifier = Modifier, register: Boolean = true) {
     val density = LocalDensity.current
-    val placement = flowLayout(page.items, rows = page.rows)
-    val rowsShown = if (page.rows == GRID_ROWS) GRID_ROWS else {
+    val isToday = page === l.store.today
+    // home pages: each item sits in its own cell; the Today view flows its widgets in order
+    val placement = if (isToday) flowLayout(page.items, rows = page.rows) else page.items.map { page.pos[it.id] }
+    val rowsShown = if (!isToday) m.rows else {
         val used = page.items.indices.maxOfOrNull { i -> placement[i]?.let { it.y + page.items[i].span().second } ?: 0 } ?: 0
         (used + if (l.editMode) 2 else 0).coerceAtLeast(2)
     }

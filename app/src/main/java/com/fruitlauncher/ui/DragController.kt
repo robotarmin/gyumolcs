@@ -112,10 +112,7 @@ class DragController(private val l: Launcher) {
             when (src.apps.size) {
                 0 -> l.store.remove(src.id)
                 // a folder with one app left turns back into that app, as on iOS
-                1 -> l.store.findContainer(src.id)?.let { c ->
-                    val i = c.indexOfFirst { it.id == src.id }
-                    if (i >= 0) c[i] = AppItem(newId(), src.apps.first())
-                }
+                1 -> l.store.replace(src, AppItem(newId(), src.apps.first()))
             }
             l.openFolder = null
             folderSource = null
@@ -134,7 +131,92 @@ class DragController(private val l: Launcher) {
         hoverGrid(p, page, if (page === l.store.today) m.today() else m, dragged)
     }
 
+    /** Home pages: free placement. Empty cell → goes there; an icon's centre → folder; else make room. */
     private fun hoverGrid(p: Offset, page: PageModel, m: GridMetrics, dragged: HomeItem) {
+        if (page === l.store.today) { hoverFlow(p, page, m, dragged); return }
+        val gc = pageGrids[page.id]?.takeIf { it.isAttached } ?: return
+        val cols = l.store.cols
+        val rows = l.store.rows
+        val local = p - gc.positionInWindow()
+        val d = density
+        val colW = m.colW.value * d
+        val rowH = m.rowH.value * d
+        val hPad = m.hPad.value * d
+        if (local.y < -rowH * 0.3f || local.y > rowH * rows) { clearFolderHover(); return }
+        val (sx, sy) = dragged.span()
+        val iconCenter = p - grab + Offset(visualSize.width / 2f, visualSize.height / 2f) - gc.positionInWindow()
+        // widgets by their top-left cell, apps by the centre of the dragged icon (not the finger)
+        val probe = if (dragged is WidgetItem) {
+            val tl = p - grab - gc.positionInWindow()
+            Offset(tl.x + colW / 2 - (colW - m.icon.value * d) / 2, tl.y + rowH / 2)
+        } else iconCenter
+        val cx = ((probe.x - hPad) / colW).toInt().coerceIn(0, cols - sx)
+        val cy = (probe.y / rowH).toInt().coerceIn(0, rows - sy)
+
+        fun cellOf(it: HomeItem) = page.pos[it.id]
+        fun covers(it: HomeItem, x: Int, y: Int): Boolean {
+            val c = cellOf(it) ?: return false
+            val (w, h) = it.span()
+            return x >= c.x && x < c.x + w && y >= c.y && y < c.y + h
+        }
+        val hit = page.items.firstOrNull { it.id != dragged.id && covers(it, cx, cy) }
+        if (hit != null && dragged is AppItem && (hit is AppItem || hit is FolderItem)) {
+            val c = cellOf(hit)!!
+            val center = Offset(hPad + (c.x + 0.5f) * colW, c.y * rowH + (m.iconTop.value + m.icon.value / 2) * d)
+            if ((iconCenter - center).getDistance() < m.icon.value * d * 0.55f) {
+                requestFolderHover(hit.id); cancelMove(); return
+            }
+        }
+        clearFolderHover()
+
+        val target = com.fruitlauncher.data.Cell(cx, cy)
+        if (l.store.pageOf(dragged.id) === page && cellOf(dragged) == target) { cancelMove(); return }
+        val blocked = page.items.any { o ->
+            o.id != dragged.id && (0 until sx).any { dx -> (0 until sy).any { dy -> covers(o, cx + dx, cy + dy) } }
+        }
+        // icons only make way after the drag rests a moment, so you can reach one to make a folder
+        requestMove(page to target, if (blocked) 280L else 90L) { placeAt(page, target) }
+    }
+
+    /** Puts the dragged item at [target]; anything there moves to the item's old cell or the nearest free one. */
+    private fun placeAt(page: PageModel, target: com.fruitlauncher.data.Cell) {
+        val d = item ?: return
+        val store = l.store
+        val (sx, sy) = d.span()
+        val from = store.pageOf(d.id)
+        val oldCell = if (from === page) page.pos[d.id] else null
+        fun overlaps(o: HomeItem): Boolean {
+            val c = page.pos[o.id] ?: return false
+            val (w, h) = o.span()
+            return c.x < target.x + sx && target.x < c.x + w && c.y < target.y + sy && target.y < c.y + h
+        }
+        val occupants = page.items.filter { it.id != d.id && overlaps(it) }
+        val occ = com.fruitlauncher.data.Occupancy(store.cols, store.rows)
+        page.items.forEach { o ->
+            if (o.id == d.id || o in occupants) return@forEach
+            val c = page.pos[o.id] ?: return@forEach
+            val (w, h) = o.span()
+            occ.take(c.x, c.y, w, h)
+        }
+        if (!occ.free(target.x, target.y, sx, sy)) return
+        occ.take(target.x, target.y, sx, sy)
+        val moves = HashMap<String, com.fruitlauncher.data.Cell>()
+        for (o in occupants) {
+            val (w, h) = o.span()
+            val c = oldCell?.takeIf { occ.free(it.x, it.y, w, h) } ?: occ.nearestFree(w, h, page.pos[o.id]!!) ?: return
+            occ.take(c.x, c.y, w, h)
+            moves[o.id] = c
+        }
+        if (from !== page) {
+            store.detach(d.id)
+            page.items.add(d)
+        }
+        page.pos[d.id] = target
+        moves.forEach { (id, c) -> page.pos[id] = c }
+    }
+
+    /** Today view: widgets flow in order, like iOS. */
+    private fun hoverFlow(p: Offset, page: PageModel, m: GridMetrics, dragged: HomeItem) {
         val gc = pageGrids[page.id]?.takeIf { it.isAttached } ?: return
         val local = p - gc.positionInWindow()
         val d = density
@@ -192,7 +274,7 @@ class DragController(private val l: Launcher) {
             src.removeAt(cur)
             src.add(target.coerceIn(0, src.size), dragged)
         } else {
-            src?.removeAll { it.id == dragged.id }
+            l.store.detach(dragged.id)
             var i = target.coerceIn(0, page.items.size)
             val full = flowLayout(page.items + dragged, rows = page.rows).any { it == null }
             if (full && i >= page.items.size) i = (page.items.size - 1).coerceAtLeast(0)
@@ -223,7 +305,7 @@ class DragController(private val l: Launcher) {
             if (cur >= 0) {
                 if (cur != idx) { items.removeAt(cur); items.add(idx.coerceIn(0, items.size), d) }
             } else if (items.size < DOCK_MAX) {
-                l.store.findContainer(d.id)?.removeAll { it.id == d.id }
+                l.store.detach(d.id)
                 items.add(idx.coerceIn(0, items.size), d)
             }
         }
@@ -242,19 +324,23 @@ class DragController(private val l: Launcher) {
         }
     }
 
+    private var pendingAction: (() -> Unit)? = null
+
     private fun requestMove(key: Any, wait: Long = 110L, action: () -> Unit) {
         if (pendingMove == key && moveJob?.isActive == true) return
         moveJob?.cancel()
         pendingMove = key
+        pendingAction = action
         moveJob = l.uiScope.launch {
             delay(wait)
+            pendingAction = null
             action()
             pendingMove = null
         }
     }
 
     private fun cancelMove() {
-        moveJob?.cancel(); pendingMove = null
+        moveJob?.cancel(); pendingMove = null; pendingAction = null
     }
 
     private fun requestFolderHover(id: String) {
@@ -317,6 +403,8 @@ class DragController(private val l: Launcher) {
 
     fun end() {
         val dragged = item ?: return
+        // released before a pending move ran (e.g. straight onto an empty cell): do it now
+        if (moveJob?.isActive == true && folderTarget == null && pendingFolder == null) pendingAction?.invoke()
         edgeJob?.cancel(); moveJob?.cancel(); folderJob?.cancel()
         // released right on top of an icon: make the folder even if the hover hadn't settled yet
         val ft = folderTarget ?: pendingFolder
@@ -324,10 +412,9 @@ class DragController(private val l: Launcher) {
         if (folderSource == null && ft != null && dragged is AppItem) {
             val container = l.store.findContainer(ft)
             val target = container?.firstOrNull { it.id == ft }
-            l.store.findContainer(dragged.id)?.removeAll { it.id == dragged.id }
+            l.store.detach(dragged.id)
             when (target) {
-                is AppItem -> container[container.indexOf(target)] =
-                    FolderItem(newId(), folderName(target.key, dragged.key), listOf(target.key, dragged.key))
+                is AppItem -> l.store.replace(target, FolderItem(newId(), folderName(target.key, dragged.key), listOf(target.key, dragged.key)))
                 is FolderItem -> if (dragged.key !in target.apps) target.apps.add(dragged.key)
                 else -> {}
             }

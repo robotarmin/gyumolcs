@@ -161,6 +161,9 @@ object I18n {
         "Tinted" to "Színezett",
         "glass|Clear" to "Átlátszó",
         "Large Icons" to "Nagy ikonok",
+        "Columns" to "Oszlopok",
+        "Rows" to "Sorok",
+        "Icons keep their place; anything outside a smaller grid moves to a free spot." to "Az ikonok a helyükön maradnak; ami egy kisebb rácsból kilóg, szabad helyre kerül.",
         "Hides app names" to "Elrejti az appok nevét",
 
         // ---- wallpaper chooser

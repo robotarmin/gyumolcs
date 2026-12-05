@@ -25,6 +25,26 @@ class LayoutStore(private val ctx: Context, private val scope: CoroutineScope) {
     var initialized = false
         private set
 
+    /** Home Screen grid size (from settings). Change with [setGrid]. */
+    var cols = GRID_COLS
+        private set
+    var rows = GRID_ROWS
+        private set
+
+    /** New grid size: items keep their cells where they still fit, the rest move to free cells. */
+    fun setGrid(c: Int, r: Int) {
+        val nc = c.coerceIn(MIN_COLS, MAX_COLS)
+        val nr = r.coerceIn(MIN_ROWS, MAX_ROWS)
+        if (nc == cols && nr == rows) return
+        cols = nc; rows = nr
+        if (initialized) { arrangeAll(); save() }
+    }
+
+    fun arrangeAll() {
+        var i = 0
+        while (i < pages.size) { reflowOverflow(i); i++ }
+    }
+
     private val file = File(ctx.filesDir, "layout.json")
     private var saveJob: Job? = null
 
@@ -38,7 +58,16 @@ class LayoutStore(private val ctx: Context, private val scope: CoroutineScope) {
             val pa = o.getJSONArray("pages")
             for (i in 0 until pa.length()) {
                 val po = pa.getJSONObject(i)
-                pages += PageModel(po.optString("id", newId()), parseItems(po.getJSONArray("items")), po.optBoolean("hidden"))
+                val ia = po.getJSONArray("items")
+                val page = PageModel(po.optString("id", newId()), parseItems(ia), po.optBoolean("hidden"))
+                // saved cells (layouts from before free placement have none and get flowed in order)
+                for (k in 0 until ia.length()) {
+                    val io = ia.getJSONObject(k)
+                    val x = io.optInt("x", -1); val y = io.optInt("y", -1)
+                    val id = io.optString("id")
+                    if (x >= 0 && y >= 0 && page.items.any { it.id == id }) page.pos[id] = Cell(x, y)
+                }
+                pages += page
             }
             dock.addAll(parseItems(o.getJSONArray("dock")))
             o.optJSONArray("today")?.let { t ->
@@ -46,6 +75,7 @@ class LayoutStore(private val ctx: Context, private val scope: CoroutineScope) {
                 today.items.addAll(parseItems(t).filterIsInstance<WidgetItem>())
             }
             if (pages.isEmpty()) pages += PageModel(newId(), emptyList())
+            arrangeAll()
             initialized = true
             true
         }.getOrDefault(false)
@@ -65,10 +95,11 @@ class LayoutStore(private val ctx: Context, private val scope: CoroutineScope) {
         }
     }
 
-    private fun itemsJson(items: List<HomeItem>) = JSONArray().apply {
+    private fun itemsJson(items: List<HomeItem>, pos: Map<String, Cell>? = null) = JSONArray().apply {
         items.forEach { item ->
             put(JSONObject().apply {
                 put("id", item.id)
+                pos?.get(item.id)?.let { put("x", it.x); put("y", it.y) }
                 when (item) {
                     is AppItem -> { put("t", "app"); put("k", item.key.flat()) }
                     is FolderItem -> {
@@ -90,7 +121,7 @@ class LayoutStore(private val ctx: Context, private val scope: CoroutineScope) {
             delay(400)
             val json = JSONObject().apply {
                 put("pages", JSONArray().apply {
-                    pages.forEach { p -> put(JSONObject().apply { put("id", p.id); put("hidden", p.hidden); put("items", itemsJson(p.items.toList())) }) }
+                    pages.forEach { p -> put(JSONObject().apply { put("id", p.id); put("hidden", p.hidden); put("items", itemsJson(p.items.toList(), p.pos.toMap())) }) }
                 })
                 put("dock", itemsJson(dock.toList()))
                 put("today", itemsJson(today.items.toList()))
@@ -153,9 +184,10 @@ class LayoutStore(private val ctx: Context, private val scope: CoroutineScope) {
         pages += PageModel(newId(), first)
 
         val rest = repo.apps.filter { it.key !in used }
-        rest.chunked(GRID_COLS * GRID_ROWS).forEach { chunk ->
+        rest.chunked(cols * rows).forEach { chunk ->
             pages += PageModel(newId(), chunk.map { AppItem(newId(), it.key) })
         }
+        arrangeAll()
         initialized = true
         save()
     }
@@ -193,11 +225,36 @@ class LayoutStore(private val ctx: Context, private val scope: CoroutineScope) {
         if (changed) save()
     }
 
-    /** Appends to the first page (from the end) with free space, or a new page. */
+    /** Puts the item in the first free cell of the last page with room, or on a new page. */
     fun addToHome(item: HomeItem) {
-        val target = pages.lastOrNull { p -> !p.hidden && flowLayout(p.items + item).all { it != null } }
-        if (target != null) target.items += item else pages += PageModel(newId(), listOf(item))
+        val (sx, sy) = item.span()
+        val target = pages.lastOrNull { p -> !p.hidden && Occupancy.of(p, cols, rows).firstFree(sx, sy) != null }
+        val page = target ?: PageModel(newId(), emptyList()).also { pages += it }
+        page.items += item
+        page.arrange(cols, rows)
         save()
+    }
+
+    /** Takes an item out of wherever it is (page, dock, Today) without saving. */
+    fun detach(id: String) {
+        findContainer(id)?.removeAll { it.id == id }
+        pages.forEach { it.pos.remove(id) }
+    }
+
+    fun pageOf(id: String): PageModel? = pages.firstOrNull { p -> p.items.any { it.id == id } }
+
+    /** Swaps an item for another (folder made, widget conversion…), keeping its place on the grid. */
+    fun replace(old: HomeItem, new: HomeItem): Boolean {
+        val c = findContainer(old.id) ?: return false
+        val i = c.indexOfFirst { it.id == old.id }
+        if (i < 0) return false
+        c[i] = new
+        val page = pages.firstOrNull { it.items === c }
+        if (page != null) {
+            page.pos.remove(old.id)?.let { page.pos[new.id] = it }
+            reflowOverflow(pages.indexOf(page), first = new.id)
+        }
+        return true
     }
 
     fun findContainer(id: String): MutableList<HomeItem>? {
@@ -208,20 +265,25 @@ class LayoutStore(private val ctx: Context, private val scope: CoroutineScope) {
 
     fun remove(id: String) {
         findContainer(id)?.removeAll { it.id == id }
+        pages.forEach { it.pos.remove(id) }
         save()
     }
 
-    /** Pushes items that no longer fit on a page onto the next page (cascading), like iOS. */
-    fun reflowOverflow(fromPage: Int) {
+    /**
+     * Gives every item on the page a free cell; what does not fit moves on to the next page's free
+     * cells (cascading, adding a page if needed). [first] keeps its cell before anything else.
+     */
+    fun reflowOverflow(fromPage: Int, first: String? = null) {
         var i = fromPage
+        var carry: List<HomeItem> = emptyList()
         while (i in pages.indices) {
             val p = pages[i]
-            val placement = flowLayout(p.items)
-            val overflow = p.items.filterIndexed { idx, _ -> placement[idx] == null }
-            if (overflow.isEmpty()) break
-            p.items.removeAll(overflow.toSet())
+            if (carry.isNotEmpty()) p.items.addAll(carry)
+            carry = p.arrange(cols, rows, if (i == fromPage) first else null)
+            if (carry.isEmpty()) break
+            val gone = carry.mapTo(HashSet()) { it.id }
+            p.items.removeAll { it.id in gone }
             if (i + 1 >= pages.size) pages += PageModel(newId(), emptyList())
-            pages[i + 1].items.addAll(0, overflow)
             i++
         }
     }

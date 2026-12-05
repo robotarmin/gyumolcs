@@ -556,7 +556,7 @@ private fun EditPagesSheet(l: Launcher, m: GridMetrics) {
                                         .padding(vertical = 16.dp),
                                 ) {
                                     CompositionLocalProvider(LocalThumbnail provides true, LocalJiggle provides null) {
-                                        ScaledPreview(DpSize(m.screenW, m.rowH * 6), scale) { PageGrid(l, page, m, register = false) }
+                                        ScaledPreview(DpSize(m.screenW, m.rowH * m.rows), scale) { PageGrid(l, page, m, register = false) }
                                     }
                                     Box(Modifier.matchParentSize().tapOnly(toggle))
                                 }
