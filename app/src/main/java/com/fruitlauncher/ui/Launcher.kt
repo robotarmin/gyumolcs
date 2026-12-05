@@ -66,6 +66,8 @@ data class GridMetrics(
     val scale: Float = 1f,
     /** Vertical gap between widgets; null = Home Screen layout (room for a label under each widget). */
     val vGap: Dp? = null,
+    /** Extra margin on each side when the phone-shaped layout is narrower than the screen (tablets). */
+    val side: Dp = 0.dp,
 ) {
     val labelH: Dp get() = if (showLabels) 15.dp else 0.dp
     val iconTop: Dp get() = ((rowH - icon - labelH - (if (showLabels) 5.dp else 0.dp)) / 2).coerceAtLeast(0.dp)
@@ -81,7 +83,7 @@ data class GridMetrics(
     fun widgetSize(sx: Int, sy: Int) = DpSize(colW * (sx - 0.2245f), rowH * sy - (vGap ?: rowH * 0.375f))
 
     /** Offset of the widget's visual box within its block of cells. */
-    fun widgetInset() = DpOffset(colW * 0.11225f, vGap?.div(2) ?: (rowH * 0.139f))
+    fun widgetInset() = DpOffset(colW * 0.11225f, vGap?.div(2) ?: iconTop)
 
     /**
      * iOS Today view: same widget sizes, but no titles, so rows are packed with the same gap
@@ -172,6 +174,16 @@ class Launcher(val activity: MainActivity, val scope: CoroutineScope) {
      * panels above it (context menus, alerts) can show it blurred, like iOS. See [contentBackdrop].
      */
     var homeLayer: androidx.compose.ui.graphics.layer.GraphicsLayer? = null
+    /** Where the recorded Home Screen content sits (including its blur zoom), for backdrops. */
+    var homeCoords: androidx.compose.ui.layout.LayoutCoordinates? = null
+    /** Changes whenever the Home Screen content moves or scales, so backdrops redraw. */
+    var homeBounds by mutableStateOf(androidx.compose.ui.geometry.Rect.Zero)
+    /**
+     * Everything drawn below menus, alerts and sheets: the Home Screen plus open folders, the
+     * App Library list and Spotlight. Menus blur this, so they show what is really behind them.
+     */
+    var sceneLayer: androidx.compose.ui.graphics.layer.GraphicsLayer? = null
+    var sceneCoords: androidx.compose.ui.layout.LayoutCoordinates? = null
 
     /** Composition-bound scope (has a MonotonicFrameClock) for pager/UI animations. */
     var uiScope: CoroutineScope = scope

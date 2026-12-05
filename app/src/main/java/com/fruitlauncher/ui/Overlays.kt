@@ -78,11 +78,17 @@ import com.fruitlauncher.glass.glass
 import kotlin.math.ceil
 import kotlin.math.roundToInt
 
+/** Full-screen layers that are part of the "scene" behind menus (see [Launcher.sceneLayer]). */
 @Composable
-fun Overlays(l: Launcher, m: GridMetrics) {
+fun SceneOverlays(l: Launcher, m: GridMetrics) {
     FolderOverlay(l, m)
     LibrarySearchOverlay(l, m)
     SpotlightOverlay(l, m)
+}
+
+/** Menus, sheets and alerts: they blur the scene below them. */
+@Composable
+fun Overlays(l: Launcher, m: GridMetrics) {
     ContextMenuOverlay(l, m)
     EditMenuPopover(l, m)
     SheetHost(l, m)
@@ -420,6 +426,8 @@ private fun FolderOverlay(l: Launcher, m: GridMetrics) {
                 }
                 .onPlaced { l.drag.folderPanel = it }
                 .glass(m.icon * 0.62f, GlassKind.Regular)
+                // the blurred icons and widgets show through the panel too, like iOS
+                .contentBackdrop(l, androidx.compose.foundation.shape.RoundedCornerShape(m.icon * 0.62f), blur = 22.dp, alpha = { 0.85f }, source = BackdropSource.Home)
                 .tapOnly { if (l.editMode) l.exitEdit() },
         ) {
             // while the panel is still tile-sized, it shows the folder tile's mini grid, which fades

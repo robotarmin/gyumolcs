@@ -275,14 +275,16 @@ class DragController(private val l: Launcher) {
     private fun handleEdge(p: Offset) {
         // turn the page when the finger is near an edge, or when a dragged icon touches it
         // (iOS-like; the old 20dp finger-only zone made it hard to reach)
-        val zone = 24 * density
+        // on wide screens the layout is centred, so its edges are where pages turn
+        val side = (l.metrics?.side?.value ?: 0f) * density
+        val zone = side + 24 * density
         val w = l.glass.screenW
         val icon = item !is WidgetItem
         val left = p.x - grab.x
         val right = left + visualSize.width
         val dir = when {
-            p.x < zone || (icon && left < 12 * density) -> -1
-            p.x > w - zone || (icon && right > w - 12 * density) -> 1
+            p.x < zone || (icon && left < side + 12 * density) -> -1
+            p.x > w - zone || (icon && right > w - side - 12 * density) -> 1
             else -> 0
         }
         if (dir == 0) { edgeJob?.cancel(); edgeJob = null; edgeDir = 0; return }

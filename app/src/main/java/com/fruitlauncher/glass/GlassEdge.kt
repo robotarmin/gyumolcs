@@ -17,8 +17,8 @@ import kotlin.math.cos
 
 /**
  * The iOS 26 glass edge shared by app icons and widgets: a thin bright line just inside the
- * outline, strongest where the light hits (top-left) and, softer, on the opposite corner, faint
- * elsewhere. It follows [GlassEnv.lightAngle], so it moves with Motion Highlights like the glass.
+ * outline, strongest at the top centre and, softer, at the bottom, faint on the sides. It turns
+ * with [GlassEnv.lightAngle] (Motion Highlights), starting from the top when the phone is level.
  */
 @Composable
 fun Modifier.glassEdge(shape: Shape, width: Dp, strength: Float = 1f): Modifier {
@@ -29,7 +29,8 @@ fun Modifier.glassEdge(shape: Shape, width: Dp, strength: Float = 1f): Modifier 
         val center = Offset(size.width / 2f, size.height / 2f)
         onDrawWithContent {
             drawContent()
-            val ang = env.lightAngle
+            // the glass light rests top-left; the edge highlight rests at the top centre
+            val ang = env.lightAngle - GlassEnv.DEFAULT_LIGHT - PI.toFloat() / 2f
             // sweep angle 0 = +x, clockwise on screen, same convention as the light angle
             val stops = Array(25) { i ->
                 val t = i / 24f

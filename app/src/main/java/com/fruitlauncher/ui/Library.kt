@@ -109,8 +109,8 @@ fun AppLibraryPage(l: Launcher, m: GridMetrics) {
     val apps = l.repo.apps
     val groups = remember(apps, usage) { libraryGroups(l) }
     val nav = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
-    val margin = 22.dp
-    val gap = 22.dp
+    val margin = m.side + 22.dp * m.scale
+    val gap = 22.dp * m.scale
     val tileW = (m.screenW - margin * 2 - gap) / 2
     val density = LocalDensity.current
     // Pull down at the top of the list → open the A–Z search (iOS behaviour)

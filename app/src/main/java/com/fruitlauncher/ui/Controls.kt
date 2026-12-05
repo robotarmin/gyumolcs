@@ -151,6 +151,49 @@ fun Slider(value: Float, onChange: (Float) -> Unit, modifier: Modifier = Modifie
     }
 }
 
+/** A quieter iOS slider: hairline track and a small knob (Customize sheet). */
+@Composable
+fun ThinSlider(value: Float, onChange: (Float) -> Unit, sc: Float = 1f, modifier: Modifier = Modifier, track: Brush? = null) {
+    val cb by androidx.compose.runtime.rememberUpdatedState(onChange)
+    val knob = 18.dp * sc
+    BoxWithConstraints(
+        modifier
+            .fillMaxWidth()
+            .height(26.dp * sc)
+            .pointerInput(Unit) {
+                awaitEachGesture {
+                    val down = awaitFirstDown()
+                    down.consume()
+                    val w = size.width.toFloat()
+                    fun set(x: Float) = cb((x / w).coerceIn(0f, 1f))
+                    set(down.position.x)
+                    while (true) {
+                        val ev = awaitPointerEvent()
+                        val c = ev.changes.firstOrNull() ?: break
+                        if (!c.pressed) break
+                        set(c.position.x); c.consume()
+                    }
+                }
+            },
+        contentAlignment = Alignment.CenterStart,
+    ) {
+        val full = maxWidth
+        val h = if (track != null) 5.dp * sc else 3.dp * sc
+        val trackMod = Modifier.fillMaxWidth().height(h).clip(CircleShape)
+        if (track != null) Box(trackMod.background(track)) else {
+            Box(trackMod.background(Color.White.copy(alpha = 0.16f)))
+            Box(Modifier.width(full * value).height(h).clip(CircleShape).background(Color.White.copy(alpha = 0.55f)))
+        }
+        Box(
+            Modifier
+                .offset((full - knob) * value)
+                .size(knob)
+                .shadow(2.dp, CircleShape)
+                .background(Color.White, CircleShape),
+        )
+    }
+}
+
 @Composable
 fun Segmented(options: List<String>, selected: Int, onSelect: (Int) -> Unit, modifier: Modifier = Modifier) {
     Row(

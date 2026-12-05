@@ -145,6 +145,8 @@ fun LauncherRoot(l: Launcher) {
             }
             if (wpEdit.value > 0.001f) Box(Modifier.fillMaxSize().graphicsLayer { alpha = wpEdit.value.coerceIn(0f, 1f) }.background(Color.Black))
             val frameR = with(density) { 54.dp.toPx() }
+            // the scene: everything below menus, recorded so their glass can blur it
+            Box(Modifier.fillMaxSize().recordScene(l)) {
             Box(
                 Modifier
                     .fillMaxSize()
@@ -202,6 +204,8 @@ fun LauncherRoot(l: Launcher) {
             }
 
             // folders and categories show their icons jiggling in edit mode too
+            CompositionLocalProvider(LocalJiggle provides jiggle) { SceneOverlays(l, m) }
+            }
             CompositionLocalProvider(LocalJiggle provides jiggle) { Overlays(l, m) }
             DragLayer(l, m)
         }
@@ -216,33 +220,59 @@ private fun rememberMetrics(l: Launcher, w: Dp, h: Dp): GridMetrics {
     val large = l.settings.largeIcons
     val edit = l.editMode
     return remember(w, h, top, nav, large, edit) {
-        val s = w.value / 375f
-        val base = 63.dp * s
-        val icon = if (large) base * 1.1f else base
-        val colW = 87.3.dp * s
-        val hPad = 25.dp * s - (colW - base) / 2
-        val dockMargin = 11.4.dp * s
-        val dockH = 91.dp * s
-        // gesture navigation: the dock floats 11.4pt above the bottom edge like iOS (the handle overlaps it)
-        val dockBottom = if (nav > 32.dp) nav + dockMargin else dockMargin
-        val pillCenter = dockBottom + dockH + 14.6.dp * s + 15.dp * s
-        val labelBlock = if (!large) 20.dp else 0.dp
-        // first icon row at ~71pt from the top on iOS, never under the status bar
-        val firstIcon = max((68.dp * s).value, (top + 14.dp).value).dp
-        // grid bottom = firstIcon + 5.5·rowH + (icon + label)/2 must clear the search pill
-        val limit = h - pillCenter - 15.dp * s - 18.dp * s
-        val rowH = minOf(95.4.dp * s, (limit - firstIcon - (base + labelBlock) / 2) / 5.5f)
-        val iconTop = ((rowH - base - labelBlock) / 2).coerceAtLeast(0.dp)
-        var gridTop = firstIcon - iconTop
-        // edit mode: make room for the brush / checkmark pills above the first row's minus badges
-        if (edit) gridTop += max(0f, (top + 4.dp + 30.dp * s + 8.dp - (gridTop + iconTop - 10.dp)).value).dp
-        val gridH = rowH * GRID_ROWS
+        // The layout is the iPhone's (375pt wide) scaled to the screen width. When that is too tall
+        // for the screen (short 16:9 phones, tablets, foldables), shrink it until six rows of icons
+        // with labels fit, and centre it with equal side margins.
+        var s = w.value / 375f
+        var m = homeMetrics(w, h, top, nav, large, edit, s)
+        repeat(60) {
+            if (m.fits) return@remember m.metrics
+            val next = homeMetrics(w, h, top, nav, large, edit, s * 0.98f)
+            // labels keep their text size, so below some scale shrinking stops helping
+            if (!next.canFit) return@remember m.metrics
+            s *= 0.98f
+            m = next
+        }
+        m.metrics
+    }
+}
+
+private class Fit(val metrics: GridMetrics, val fits: Boolean, val canFit: Boolean)
+
+private fun homeMetrics(w: Dp, h: Dp, top: Dp, nav: Dp, large: Boolean, edit: Boolean, s: Float): Fit {
+    val side = ((w - 375.dp * s) / 2).coerceAtLeast(0.dp)
+    val base = 63.dp * s
+    val icon = if (large) base * 1.1f else base
+    val colW = 87.3.dp * s
+    val hPad = side + 25.dp * s - (colW - base) / 2
+    val dockMargin = 11.4.dp * s
+    val dockH = 91.dp * s
+    // gesture navigation: the dock floats 11.4pt above the bottom edge like iOS (the handle overlaps it)
+    val dockBottom = if (nav > 32.dp) nav + dockMargin else dockMargin
+    val pillCenter = dockBottom + dockH + 14.6.dp * s + 15.dp * s
+    val labelBlock = if (!large) 20.dp else 0.dp
+    // first icon row at ~71pt from the top on iOS, never under the status bar
+    val firstIcon = max((68.dp * s).value, (top + 14.dp).value).dp
+    // grid bottom = firstIcon + 5.5·rowH + (icon + label)/2 must clear the search pill
+    val limit = h - pillCenter - 15.dp * s - 18.dp * s
+    val rowH = minOf(95.4.dp * s, (limit - firstIcon - (base + labelBlock) / 2) / 5.5f)
+    // rows may tighten (iPhone SE style), but an icon must not touch the label above it
+    val need = base + labelBlock + 4.dp * s
+    val fits = rowH >= need
+    val canFit = 95.4.dp * s >= need
+    val iconTop = ((rowH - base - labelBlock) / 2).coerceAtLeast(0.dp)
+    var gridTop = firstIcon - iconTop
+    // edit mode: make room for the brush / checkmark pills above the first row's minus badges
+    if (edit) gridTop += max(0f, (top + 4.dp + 30.dp * s + 8.dp - (gridTop + iconTop - 10.dp)).value).dp
+    val gridH = rowH * GRID_ROWS
+    return Fit(
         GridMetrics(
             screenW = w, screenH = h, hPad = hPad, colW = colW, rowH = rowH, icon = icon,
             gridTop = gridTop, gridH = gridH, dockH = dockH, dockMargin = dockMargin, dockBottom = dockBottom,
-            pillCenterFromBottom = pillCenter, showLabels = !large, topInset = top, scale = s,
-        )
-    }
+            pillCenterFromBottom = pillCenter, showLabels = !large, topInset = top, scale = s, side = side,
+        ),
+        fits, canFit,
+    )
 }
 
 /** 0 on home pages, 1 on Today view / App Library (used for blur and dock fade). */
@@ -396,7 +426,7 @@ private fun BottomBar(l: Launcher, m: GridMetrics, pager: PagerState, count: Int
             l, m,
             Modifier
                 .align(Alignment.BottomCenter)
-                .padding(start = m.dockMargin, end = m.dockMargin, bottom = m.dockBottom),
+                .padding(start = m.side + m.dockMargin, end = m.side + m.dockMargin, bottom = m.dockBottom),
         )
     }
 }
@@ -473,7 +503,7 @@ private fun Dock(l: Launcher, m: GridMetrics, modifier: Modifier) {
 private fun EditTopBar(l: Launcher, m: GridMetrics) {
     AnimatedVisibility(l.editMode, enter = fadeIn(), exit = fadeOut()) {
         // iOS 26: 63×30pt capsules, 25pt in from the screen edges
-        Box(Modifier.fillMaxWidth().padding(top = m.topInset + 4.dp, start = 25.dp * m.scale, end = 25.dp * m.scale)) {
+        Box(Modifier.fillMaxWidth().padding(top = m.topInset + 4.dp, start = m.side + 25.dp * m.scale, end = m.side + 25.dp * m.scale)) {
             GlassIconPill(G.Brush, Modifier.align(Alignment.CenterStart), m.scale) { l.editMenuOpen = true }
             GlassIconPill(G.Check, Modifier.align(Alignment.CenterEnd), m.scale) { l.exitEdit() }
         }

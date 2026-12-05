@@ -232,7 +232,7 @@ fun widgetTap(l: Launcher, item: WidgetItem) {
 @Composable
 fun WidgetContent(item: WidgetItem, size: DpSize, radius: Dp) {
     // same glass edge as app icons; glass-style widgets already get one from the glass shader
-    val edge = if (wstyle() != WStyle.Glass) Modifier.glassEdge(SmoothShape(radius), 1.dp) else Modifier
+    val edge = if (wstyle() != WStyle.Glass) Modifier.glassEdge(SmoothShape(radius), 1.dp, strength = 0.55f) else Modifier
     Box(Modifier.size(size).then(edge)) { WidgetBody(item, size, radius) }
 }
 

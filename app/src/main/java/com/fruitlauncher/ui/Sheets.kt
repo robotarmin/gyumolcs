@@ -76,6 +76,7 @@ import com.fruitlauncher.data.WidgetItem
 import com.fruitlauncher.glass.GlassKind
 import com.fruitlauncher.glass.Wallpapers
 import com.fruitlauncher.glass.glass
+import com.fruitlauncher.glass.glassEdge
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
@@ -155,7 +156,12 @@ private fun SheetFrame(
 private fun CustomizeSheet(l: Launcher) {
     val s = l.settings
     val ink = Ios.label
+    val sc = l.metrics?.scale ?: 1f
+    val side = l.metrics?.side ?: 0.dp
     val nav = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+    // iOS 26: 9pt from the screen edges (over the gesture bar); clear of 3-button navigation
+    val bottom = if (nav <= 32.dp) 9.dp * sc else nav + 6.dp
+    val radius = 30.dp * sc
     val sample = remember {
         l.currentPage()?.items?.firstNotNullOfOrNull { (it as? com.fruitlauncher.data.AppItem)?.let { a -> l.app(a.key) } }
             ?: l.store.dock.firstNotNullOfOrNull { (it as? com.fruitlauncher.data.AppItem)?.let { a -> l.app(a.key) } }
@@ -163,43 +169,58 @@ private fun CustomizeSheet(l: Launcher) {
     }
     Box(Modifier.fillMaxSize()) {
         Scrim { l.sheet = null }
+        // proportions measured from the iOS 26 sheet (pt): title centre 35, icons 61 at 88,
+        // label pills 28 tall centred at 175, 207 tall without the glass slider
         Column(
             Modifier
                 .align(Alignment.BottomCenter)
-                .padding(start = 10.dp, end = 10.dp, bottom = nav + 8.dp)
+                .padding(start = side + 9.dp * sc, end = side + 9.dp * sc, bottom = bottom)
                 .fillMaxWidth()
-                .glass(42.dp, GlassKind.Thick)
+                .glass(radius, GlassKind.Thick)
+                .contentBackdrop(l, androidx.compose.foundation.shape.RoundedCornerShape(radius))
                 .tapOnly { }
-                .padding(start = 18.dp, end = 18.dp, top = 14.dp, bottom = 18.dp),
+                .padding(start = 16.dp * sc, end = 16.dp * sc, top = 18.dp * sc, bottom = 16.dp * sc),
         ) {
-            Box(Modifier.fillMaxWidth().height(44.dp)) {
-                BasicText(tr("Customize"), Modifier.align(Alignment.Center), style = Ios.headline.copy(color = ink, fontSize = 17.sp))
+            Box(Modifier.fillMaxWidth().height(34.dp * sc)) {
+                BasicText(tr("Customize"), Modifier.align(Alignment.Center), style = Ios.headline.copy(color = ink, fontSize = 17.sp * sc))
                 Box(
-                    Modifier.align(Alignment.CenterEnd).size(44.dp).tapOnly { s.largeIcons = !s.largeIcons },
+                    Modifier.align(Alignment.CenterEnd).size(40.dp * sc).tapOnly { s.largeIcons = !s.largeIcons },
                     contentAlignment = Alignment.Center,
-                ) { Glyph(G.IconSize, ink.copy(alpha = if (s.largeIcons) 1f else 0.85f), 24.dp, stroke = 1.7f) }
+                ) { Glyph(G.IconSize, ink.copy(alpha = if (s.largeIcons) 1f else 0.85f), 27.dp * sc, stroke = 1.7f) }
             }
-            Spacer(Modifier.height(16.dp))
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                IconStyle.entries.forEach { st -> StylePreview(l, sample, st, s.iconStyle == st) { s.iconStyle = st } }
+            Spacer(Modifier.height(36.dp * sc))
+            // equal-width slots, so the icons are evenly spaced however long the labels are
+            Row(Modifier.fillMaxWidth()) {
+                IconStyle.entries.forEach { st ->
+                    Box(Modifier.weight(1f), contentAlignment = Alignment.TopCenter) {
+                        StylePreview(l, sample, st, s.iconStyle == st, sc) { s.iconStyle = st }
+                    }
+                }
             }
             if (s.iconStyle == IconStyle.Tinted) {
-                Spacer(Modifier.height(12.dp))
+                Spacer(Modifier.height(10.dp * sc))
                 val hues = (0..6).map { Color.hsv(it * 60f % 360f, 0.85f, 1f) }
-                Slider(s.tintHue / 360f, { s.tintHue = it * 359f }, track = Brush.horizontalGradient(hues))
-                Slider(s.tintSat, { s.tintSat = it.coerceAtLeast(0.05f) }, track = Brush.horizontalGradient(listOf(Color.White, Color.hsv(s.tintHue, 1f, 1f))))
+                ThinSlider(s.tintHue / 360f, { s.tintHue = it * 359f }, sc, track = Brush.horizontalGradient(hues))
+                ThinSlider(s.tintSat, { s.tintSat = it.coerceAtLeast(0.05f) }, sc, track = Brush.horizontalGradient(listOf(Color.White, Color.hsv(s.tintHue, 1f, 1f))))
             }
-            Spacer(Modifier.height(14.dp))
-            Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp)) {
-                BasicText(tr("Clear", "glass"), Modifier.weight(1f), style = Ios.footnote.copy(color = Ios.secondary))
-                BasicText(tr("Liquid Glass"), Modifier.weight(1f), style = Ios.footnote.copy(color = Ios.secondary, textAlign = TextAlign.Center, fontWeight = FontWeight.SemiBold))
-                BasicText(tr("Tinted"), Modifier.weight(1f), style = Ios.footnote.copy(color = Ios.secondary, textAlign = TextAlign.End))
+            // Liquid Glass: a small, quiet slider under the choices
+            Spacer(Modifier.height(10.dp * sc))
+            Row(Modifier.fillMaxWidth().padding(horizontal = 6.dp * sc), verticalAlignment = Alignment.CenterVertically) {
+                val cap = Ios.caption.copy(color = Ios.secondary, fontSize = 12.sp * sc)
+                BasicText(tr("Clear", "glass"), style = cap)
+                Spacer(Modifier.width(10.dp * sc))
+                ThinSlider(
+                    s.glassTint,
+                    { s.glassTint = it; if (s.reduceTransparency) { s.reduceTransparency = false; l.activity.updateMotion() } },
+                    sc, Modifier.weight(1f),
+                )
+                Spacer(Modifier.width(10.dp * sc))
+                BasicText(tr("Tinted"), style = cap)
             }
-            Slider(s.glassTint, { s.glassTint = it; if (s.reduceTransparency) { s.reduceTransparency = false; l.activity.updateMotion() } })
             if (s.reduceTransparency) {
                 BasicText(
                     tr("Reduce Transparency is on. Moving the slider turns it off."),
-                    style = Ios.footnote.copy(color = Ios.secondary, textAlign = TextAlign.Center),
+                    style = Ios.caption.copy(color = Ios.secondary, fontSize = 12.sp * sc, textAlign = TextAlign.Center),
                     modifier = Modifier.fillMaxWidth(),
                 )
             }
@@ -207,27 +228,37 @@ private fun CustomizeSheet(l: Launcher) {
     }
 }
 
-/** One icon-style choice: a real app icon rendered in that style, with the label in a glass pill when selected. */
+/** One icon-style choice: a real app icon rendered in that style, the label in a soft capsule when selected. */
 @Composable
-private fun StylePreview(l: Launcher, app: com.fruitlauncher.data.AppInfo?, st: IconStyle, selected: Boolean, onClick: () -> Unit) {
-    val size = 66.dp
+private fun StylePreview(l: Launcher, app: com.fruitlauncher.data.AppInfo?, st: IconStyle, selected: Boolean, sc: Float, onClick: () -> Unit) {
+    val size = 61.dp * sc
     val px = with(LocalDensity.current) { size.roundToPx() }
     val tint = android.graphics.Color.HSVToColor(floatArrayOf(l.settings.tintHue, l.settings.tintSat, 1f))
-    val bmp by produceState<ImageBitmap?>(null, app?.key, st, tint) {
+    val bmp by produceState<ImageBitmap?>(null, app?.key, st, tint, px) {
         value = app?.let { l.repo.renderStyled(it, px, com.fruitlauncher.data.IconFactory.Style(st, tint)) }
     }
     Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.tapOnly(onClick)) {
-        Box(
-            Modifier.size(size).then(if (st == IconStyle.Clear) Modifier.glass(size * 0.235f, GlassKind.Clear) else Modifier),
-            contentAlignment = Alignment.Center,
-        ) { bmp?.let { Image(it, null, Modifier.fillMaxSize()) } }
-        Spacer(Modifier.height(10.dp))
+        // same materials as the icons on the Home Screen: glass for Clear, and the glass edge on all
         Box(
             Modifier
-                .then(if (selected) Modifier.glass(com.fruitlauncher.glass.Capsule, GlassKind.Regular) else Modifier)
-                .padding(horizontal = 12.dp, vertical = 6.dp),
+                .size(size)
+                .then(if (st == IconStyle.Clear) Modifier.glass(size * 0.225f, GlassKind.Clear) else Modifier)
+                .then(if (bmp != null) Modifier.glassEdge(com.fruitlauncher.glass.IconShape, size * 0.016f, if (st == IconStyle.Clear) 1.4f else 1f) else Modifier),
+            contentAlignment = Alignment.Center,
+        ) { bmp?.let { Image(it, null, Modifier.fillMaxSize()) } }
+        Spacer(Modifier.height(12.dp * sc))
+        Box(
+            Modifier
+                .height(28.dp * sc)
+                .then(if (selected) Modifier.background(Color.White.copy(alpha = 0.16f), CircleShape) else Modifier)
+                .padding(horizontal = 14.dp * sc),
+            contentAlignment = Alignment.Center,
         ) {
-            BasicText(tr(st.label), style = Ios.subhead.copy(color = Ios.label, fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium))
+            BasicText(
+                tr(st.label),
+                style = Ios.body.copy(color = Ios.label, fontSize = 16.sp * sc, fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium),
+                maxLines = 1,
+            )
         }
     }
 }
@@ -540,7 +571,7 @@ private fun EditPagesSheet(l: Launcher, m: GridMetrics) {
                 }
             }
         }
-        Box(Modifier.fillMaxWidth().padding(top = m.topInset + 4.dp, start = 25.dp * m.scale, end = 25.dp * m.scale)) {
+        Box(Modifier.fillMaxWidth().padding(top = m.topInset + 4.dp, start = m.side + 25.dp * m.scale, end = m.side + 25.dp * m.scale)) {
             GlassIconPill(G.Check, Modifier.align(Alignment.CenterEnd), m.scale, onClick = done)
         }
     }
