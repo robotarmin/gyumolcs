@@ -1,5 +1,6 @@
 package com.fruitlauncher.ui
 
+import androidx.compose.ui.graphics.asComposeRenderEffect
 import com.fruitlauncher.tr
 import com.fruitlauncher.trf
 import android.content.BroadcastReceiver
@@ -231,9 +232,34 @@ fun widgetTap(l: Launcher, item: WidgetItem) {
 /** Renders the visual of a widget (also used in previews and the Today view). */
 @Composable
 fun WidgetContent(item: WidgetItem, size: DpSize, radius: Dp) {
+    val s = LocalLauncher.current.settings
     // same glass edge as app icons; glass-style widgets already get one from the glass shader
     val edge = if (wstyle() != WStyle.Glass) Modifier.glassEdge(SmoothShape(radius), 1.dp, strength = 0.55f) else Modifier
-    Box(Modifier.size(size).then(edge)) { WidgetBody(item, size, radius) }
+    // Tinted: the whole widget (its glass too) in the tint colour, like the tinted icons
+    val tint = if (s.iconStyle == IconStyle.Tinted) remember(s.tintHue, s.tintSat) { tintEffect(s.tintHue, s.tintSat) } else null
+    Box(
+        Modifier
+            .size(size)
+            .then(if (tint != null) Modifier.graphicsLayer { renderEffect = tint } else Modifier)
+            .then(edge),
+    ) { WidgetBody(item, size, radius) }
+}
+
+/** Maps brightness onto the tint colour: white content → light tint, see-through glass → dark tinted glass. */
+private fun tintEffect(hue: Float, sat: Float): androidx.compose.ui.graphics.RenderEffect {
+    val c = android.graphics.Color.HSVToColor(floatArrayOf(hue, sat * 0.55f, 1f))
+    val r = android.graphics.Color.red(c) / 255f
+    val g = android.graphics.Color.green(c) / 255f
+    val b = android.graphics.Color.blue(c) / 255f
+    val m = android.graphics.ColorMatrix(
+        floatArrayOf(
+            0.2126f * r, 0.7152f * r, 0.0722f * r, 0f, 0f,
+            0.2126f * g, 0.7152f * g, 0.0722f * g, 0f, 0f,
+            0.2126f * b, 0.7152f * b, 0.0722f * b, 0f, 0f,
+            0f, 0f, 0f, 1f, 0f,
+        ),
+    )
+    return android.graphics.RenderEffect.createColorFilterEffect(android.graphics.ColorMatrixColorFilter(m)).asComposeRenderEffect()
 }
 
 @Composable

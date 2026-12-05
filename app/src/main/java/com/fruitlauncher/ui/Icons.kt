@@ -88,7 +88,8 @@ fun IconImage(app: AppInfo?, size: Dp, modifier: Modifier = Modifier, pressed: B
     val l = LocalLauncher.current
     val px = with(LocalDensity.current) { size.roundToPx() }
     val bmp = rememberAppIcon(app, px)
-    val clear = l.settings.iconStyle == IconStyle.Clear
+    // Clear and Tinted icons are glass: the wallpaper shows through, as set by the Liquid Glass slider
+    val clear = l.settings.iconStyle != IconStyle.Default
     Box(
         modifier
             .size(size)

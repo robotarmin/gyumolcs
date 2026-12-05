@@ -242,8 +242,8 @@ private fun StylePreview(l: Launcher, app: com.fruitlauncher.data.AppInfo?, st: 
         Box(
             Modifier
                 .size(size)
-                .then(if (st == IconStyle.Clear) Modifier.glass(size * com.fruitlauncher.glass.Squircle.ICON_RATIO, GlassKind.Clear) else Modifier)
-                .then(if (bmp != null) Modifier.glassEdge(com.fruitlauncher.glass.IconShape, size * 0.016f, if (st == IconStyle.Clear) 1.4f else 1f) else Modifier),
+                .then(if (st != IconStyle.Default) Modifier.glass(size * com.fruitlauncher.glass.Squircle.ICON_RATIO, GlassKind.Clear) else Modifier)
+                .then(if (bmp != null) Modifier.glassEdge(com.fruitlauncher.glass.IconShape, size * 0.016f, if (st != IconStyle.Default) 1.4f else 1f) else Modifier),
             contentAlignment = Alignment.Center,
         ) { bmp?.let { Image(it, null, Modifier.fillMaxSize()) } }
         Spacer(Modifier.height(12.dp * sc))

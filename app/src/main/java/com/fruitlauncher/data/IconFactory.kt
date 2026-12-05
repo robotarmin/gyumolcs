@@ -15,8 +15,8 @@ import android.graphics.drawable.Drawable
 import com.fruitlauncher.glass.Squircle
 
 /**
- * Renders any Android icon into an iOS-style superellipse bitmap in one of the four
- * iOS icon appearances. Rendering happens once per icon/size/style and is cached.
+ * Renders any Android icon into an iOS-style squircle bitmap in one of the iOS icon
+ * appearances (Clear and Tinted get their glass background live from the UI). Rendering happens once per icon/size/style and is cached.
  */
 object IconFactory {
 
@@ -38,11 +38,13 @@ object IconFactory {
                 } else drawLegacy(c, d, size, Color.WHITE)
             }
             IconStyle.Tinted -> {
+                // Glass like Clear (drawn live by the UI, so the Liquid Glass slider sets how see-through
+                // it is); bake only a translucent wash of the tint colour and the tinted glyph.
                 val hsv = FloatArray(3).also { Color.colorToHSV(s.tint, it) }
-                val bgTop = Color.HSVToColor(floatArrayOf(hsv[0], hsv[1] * 0.85f, 0.26f))
-                val bgBot = Color.HSVToColor(floatArrayOf(hsv[0], hsv[1], 0.12f))
+                val washTop = Color.HSVToColor(0x42, floatArrayOf(hsv[0], hsv[1] * 0.85f, 0.55f))
+                val washBot = Color.HSVToColor(0x5C, floatArrayOf(hsv[0], hsv[1], 0.30f))
                 c.drawPaint(Paint().apply {
-                    shader = LinearGradient(0f, 0f, 0f, size.toFloat(), bgTop, bgBot, Shader.TileMode.CLAMP)
+                    shader = LinearGradient(0f, 0f, 0f, size.toFloat(), washTop, washBot, Shader.TileMode.CLAMP)
                 })
                 val glyph = Color.HSVToColor(floatArrayOf(hsv[0], hsv[1] * 0.55f, 1f))
                 drawGlyph(c, d, adaptive, size, glyph)

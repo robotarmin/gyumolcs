@@ -96,15 +96,23 @@ object Wallpapers {
         return bmp
     }
 
-    /** Decode any image (picked photo), centre-cropped to the screen. */
+    /**
+     * Decode any image (picked photo), upright and centre-cropped to the screen. ImageDecoder
+     * applies the EXIF orientation (camera photos are often stored sideways), which BitmapFactory
+     * ignores, and also reads HEIF.
+     */
     fun decodeUri(ctx: Context, uri: android.net.Uri, w: Int, h: Int): Bitmap? = runCatching {
-        val o = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-        ctx.contentResolver.openInputStream(uri)!!.use { BitmapFactory.decodeStream(it, null, o) }
-        var sample = 1
-        while (o.outWidth / (sample * 2) >= w && o.outHeight / (sample * 2) >= h) sample *= 2
-        val raw = ctx.contentResolver.openInputStream(uri)!!.use {
-            BitmapFactory.decodeStream(it, null, BitmapFactory.Options().apply { inSampleSize = sample })
-        } ?: return null
+        val src = android.graphics.ImageDecoder.createSource(ctx.contentResolver, uri)
+        val raw = android.graphics.ImageDecoder.decodeBitmap(src) { decoder, info, _ ->
+            // software pixels: centerCrop draws it into a plain Canvas
+            decoder.allocator = android.graphics.ImageDecoder.ALLOCATOR_SOFTWARE
+            // downsample large photos but never below the screen size (either orientation)
+            val big = max(info.size.width, info.size.height)
+            val small = min(info.size.width, info.size.height)
+            var sample = 1
+            while (big / (sample * 2) >= max(w, h) && small / (sample * 2) >= min(w, h)) sample *= 2
+            decoder.setTargetSampleSize(sample)
+        }
         centerCrop(raw, w, h)
     }.getOrNull()
 
