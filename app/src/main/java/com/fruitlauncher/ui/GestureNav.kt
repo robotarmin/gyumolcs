@@ -54,7 +54,7 @@ class GestureNavContract private constructor(
     }
 
     companion object {
-        const val TAG = "FruitGesture"
+        const val TAG = "GyumolcsGesture"
         private const val EXTRA_GESTURE_CONTRACT = "gesture_nav_contract_v1"
         private const val EXTRA_ICON_POSITION = "gesture_nav_contract_icon_position"
         private const val EXTRA_ICON_SURFACE = "gesture_nav_contract_surface_control"

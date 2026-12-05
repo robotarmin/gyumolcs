@@ -1,5 +1,5 @@
 <resources>
-    <string name="app_name">Fruit Launcher</string>
+    <string name="app_name">Gyümölcs</string>
     <string name="settings_name">Launcher Settings</string>
-    <string name="badge_service">Fruit Launcher notification badges</string>
+    <string name="badge_service">Gyümölcs notification badges</string>
 </resources>

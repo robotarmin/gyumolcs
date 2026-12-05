@@ -130,7 +130,7 @@ private fun LazyListScope.settingsContent(l: Launcher, onReset: () -> Unit) {
 
     if (!a.isDefaultHome()) {
         group(null, listOf {
-            NavItem(tr("Set as Default Home App"), tr("Make Fruit Launcher open when you press Home."), icon = Icons.Filled.Home) { a.requestHomeRole() }
+            NavItem(tr("Set as Default Home App"), tr("Make Gyümölcs open when you press Home."), icon = Icons.Filled.Home) { a.requestHomeRole() }
         })
     }
 
@@ -192,7 +192,7 @@ private fun LazyListScope.settingsContent(l: Launcher, onReset: () -> Unit) {
     if (!Badges.hasAccess(a)) badgeRows += {
         NavItem(
             tr("Allow Notification Access"),
-            tr("Badges need notification access. Fruit Launcher only counts notifications, nothing leaves your phone."),
+            tr("Badges need notification access. Gyümölcs only counts notifications, nothing leaves your phone."),
             icon = Icons.Filled.Notifications,
         ) { a.openNotificationAccess() }
     }
@@ -214,7 +214,7 @@ private fun LazyListScope.settingsContent(l: Launcher, onReset: () -> Unit) {
 
     item {
         Text(
-            tr("Fruit Launcher 1.0 · Liquid Glass home screen for Android"),
+            tr("Gyümölcs 1.0 · Liquid Glass home screen for Android"),
             Modifier.fillMaxWidth().padding(top = 20.dp),
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,

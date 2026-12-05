@@ -54,8 +54,8 @@ object I18n {
         "Reading" to "Olvasás",
         "Shopping" to "Vásárlás",
         "Health" to "Egészség",
-        "Badges need notification access. Fruit Launcher only counts notifications, nothing leaves your phone." to
-            "A jelvényekhez értesítési hozzáférés kell. A Fruit Launcher csak megszámolja az értesítéseket, semmi sem hagyja el a telefont.",
+        "Badges need notification access. Gyümölcs only counts notifications, nothing leaves your phone." to
+            "A jelvényekhez értesítési hozzáférés kell. A Gyümölcs csak megszámolja az értesítéseket, semmi sem hagyja el a telefont.",
         "Widgets" to "Widgetek",
         "Language" to "Nyelv",
         "System" to "Rendszer",
@@ -179,7 +179,7 @@ object I18n {
 
         // ---- Launcher Settings
         "Set as Default Home App" to "Beállítás alapértelmezett kezdőappként",
-        "Make Fruit Launcher open when you press Home." to "A Kezdőlap gomb megnyomásakor a Fruit Launcher nyíljon meg.",
+        "Make Gyümölcs open when you press Home." to "A Kezdőlap gomb megnyomásakor a Gyümölcs nyíljon meg.",
         "Appearance" to "Megjelenés",
         "Icons & Widgets" to "Ikonok és widgetek",
         "Liquid Glass" to "Liquid Glass",
@@ -206,7 +206,7 @@ object I18n {
         "Location for Weather" to "Hely az időjáráshoz",
         "Calendar Events" to "Naptáresemények",
         "Reset Home Screen Layout" to "Főképernyő elrendezésének visszaállítása",
-        "Fruit Launcher 1.0 · Liquid Glass home screen for Android" to "Fruit Launcher 1.0 · Liquid Glass főképernyő Androidra",
+        "Gyümölcs 1.0 · Liquid Glass home screen for Android" to "Gyümölcs 1.0 · Liquid Glass főképernyő Androidra",
     )
 }
 

@@ -286,7 +286,7 @@ class MainActivity : ComponentActivity() {
             val id = withContext(Dispatchers.IO) {
                 runCatching {
                     wm.setBitmap(bmp, null, true, WallpaperManager.FLAG_SYSTEM or WallpaperManager.FLAG_LOCK)
-                }.onFailure { android.util.Log.w("FruitWallpaper", "setBitmap failed", it) }.getOrDefault(-1)
+                }.onFailure { android.util.Log.w("GyumolcsWallpaper", "setBitmap failed", it) }.getOrDefault(-1)
             }
             ownWallpaper = id to wp
             wallpaperId = id
