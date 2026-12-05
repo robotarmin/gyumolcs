@@ -119,10 +119,7 @@ object Wallpapers {
     /** Screen-sized bitmap → what the launcher draws/samples (zoomed like the system). */
     fun prepare(src: Bitmap): WallpaperBitmaps {
         val sharp = zoomCenter(src, zoom)
-        val sw = max(24, sharp.width / 8)
-        val sh = max(24, sharp.height / 8)
-        val small = Bitmap.createScaledBitmap(sharp, sw, sh, true).copy(Bitmap.Config.ARGB_8888, true)
-        boxBlur(small, radius = 3, passes = 3)
+        val small = blurLinear(sharp, factor = 8, radius = 3, passes = 3)
         return WallpaperBitmaps(
             sharp = sharp.asImageBitmap(),
             blurredSmall = small,
@@ -139,12 +136,12 @@ object Wallpapers {
     /** Keeps the small blurred copy on disk, so a cold start shows the right blur at once. */
     fun saveCache(ctx: Context, id: Int, wp: WallpaperBitmaps) = runCatching {
         cacheFile(ctx).outputStream().use { wp.blurredSmall.compress(Bitmap.CompressFormat.PNG, 100, it) }
-        cacheIdFile(ctx).writeText("$id:$zoom")
+        cacheIdFile(ctx).writeText("$id:$zoom:lin")
     }
 
     /** Cached blur for wallpaper [id], or null. Its "sharp" image is the small copy until the full load finishes. */
     fun loadCache(ctx: Context, id: Int): WallpaperBitmaps? = runCatching {
-        if (cacheIdFile(ctx).readText().trim() != "$id:$zoom") return null
+        if (cacheIdFile(ctx).readText().trim() != "$id:$zoom:lin") return null
         val small = BitmapFactory.decodeFile(cacheFile(ctx).path)?.copy(Bitmap.Config.ARGB_8888, true) ?: return null
         WallpaperBitmaps(small.asImageBitmap(), small, small.asImageBitmap(), small.width, small.height, averageLuma(small))
     }.getOrNull()
@@ -179,42 +176,67 @@ object Wallpapers {
         return (sum / px.size).toFloat()
     }
 
-    /** Separable running-sum box blur, repeated [passes] times (≈ gaussian). In place. */
-    fun boxBlur(b: Bitmap, radius: Int, passes: Int) {
-        val w = b.width
-        val h = b.height
-        val src = IntArray(w * h)
-        b.getPixels(src, 0, w, 0, 0, w, h)
-        val tmp = IntArray(w * h)
-        repeat(passes) {
-            blurLine(src, tmp, w, h, radius, horizontal = true)
-            blurLine(tmp, src, w, h, radius, horizontal = false)
-        }
-        b.setPixels(src, 0, w, 0, 0, w, h)
+    // sRGB <-> 16-bit linear light. Averaging gamma-encoded values (a plain blur) makes mixed
+    // detail darker and richer than the eye sees it in the sharp image; light mixes linearly.
+    private val toLinear = IntArray(256) { i ->
+        val c = i / 255.0
+        val l = if (c <= 0.04045) c / 12.92 else Math.pow((c + 0.055) / 1.055, 2.4)
+        (l * 65535 + 0.5).toInt()
+    }
+    private val toSrgb = ByteArray(65536) { i ->
+        val l = i / 65535.0
+        val c = if (l <= 0.0031308) l * 12.92 else 1.055 * Math.pow(l, 1 / 2.4) - 0.055
+        (c * 255 + 0.5).toInt().coerceIn(0, 255).toByte()
     }
 
-    private fun blurLine(input: IntArray, out: IntArray, w: Int, h: Int, r: Int, horizontal: Boolean) {
+    /**
+     * Blurred copy at 1/[factor] size: exact area-average downscale, then a separable box blur
+     * ([passes] times ≈ gaussian), all in linear light so colours keep the sharp image's look.
+     */
+    fun blurLinear(src: Bitmap, factor: Int, radius: Int, passes: Int): Bitmap {
+        val w = max(24, src.width / factor)
+        val h = max(24, src.height / factor)
+        val sw = src.width; val sh = src.height
+        val row = IntArray(sw)
+        val r = IntArray(w * h); val g = IntArray(w * h); val b = IntArray(w * h); val n = IntArray(w * h)
+        for (y in 0 until sh) {
+            src.getPixels(row, 0, sw, 0, y, sw, 1)
+            val oy = (y * h / sh).coerceAtMost(h - 1) * w
+            for (x in 0 until sw) {
+                val p = row[x]
+                val o = oy + (x * w / sw).coerceAtMost(w - 1)
+                r[o] += toLinear[(p shr 16) and 255]; g[o] += toLinear[(p shr 8) and 255]; b[o] += toLinear[p and 255]; n[o]++
+            }
+        }
+        for (i in 0 until w * h) { val c = max(1, n[i]); r[i] /= c; g[i] /= c; b[i] /= c }
+        val tmp = IntArray(w * h)
+        for (ch in arrayOf(r, g, b)) repeat(passes) {
+            blurChannel(ch, tmp, w, h, radius, horizontal = true)
+            blurChannel(tmp, ch, w, h, radius, horizontal = false)
+        }
+        val out = IntArray(w * h) { i ->
+            (0xFF shl 24) or
+                ((toSrgb[r[i].coerceIn(0, 65535)].toInt() and 255) shl 16) or
+                ((toSrgb[g[i].coerceIn(0, 65535)].toInt() and 255) shl 8) or
+                (toSrgb[b[i].coerceIn(0, 65535)].toInt() and 255)
+        }
+        return Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888).apply { setPixels(out, 0, w, 0, 0, w, h) }
+    }
+
+    private fun blurChannel(input: IntArray, out: IntArray, w: Int, h: Int, r: Int, horizontal: Boolean) {
         val lines = if (horizontal) h else w
         val len = if (horizontal) w else h
         val div = 2 * r + 1
         for (l in 0 until lines) {
-            var sa = 0; var sr = 0; var sg = 0; var sb = 0
             fun idx(i: Int): Int {
                 val c = min(len - 1, max(0, i))
                 return if (horizontal) l * w + c else c * w + l
             }
-            for (i in -r..r) {
-                val p = input[idx(i)]
-                sa += p ushr 24; sr += (p shr 16) and 255; sg += (p shr 8) and 255; sb += p and 255
-            }
+            var sum = 0
+            for (i in -r..r) sum += input[idx(i)]
             for (i in 0 until len) {
-                out[idx(i)] = ((sa / div) shl 24) or ((sr / div) shl 16) or ((sg / div) shl 8) or (sb / div)
-                val pOut = input[idx(i - r)]
-                val pIn = input[idx(i + r + 1)]
-                sa += (pIn ushr 24) - (pOut ushr 24)
-                sr += ((pIn shr 16) and 255) - ((pOut shr 16) and 255)
-                sg += ((pIn shr 8) and 255) - ((pOut shr 8) and 255)
-                sb += (pIn and 255) - (pOut and 255)
+                out[idx(i)] = sum / div
+                sum += input[idx(i + r + 1)] - input[idx(i - r)]
             }
         }
     }

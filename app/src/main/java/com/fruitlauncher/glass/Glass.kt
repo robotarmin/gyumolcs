@@ -134,7 +134,7 @@ private fun lerp(a: Float, b: Float, t: Float) = a + (b - a) * t
 val LocalGlass = staticCompositionLocalOf { GlassEnv() }
 
 /**
- * Liquid-glass material: samples the pre-blurred wallpaper with edge refraction, saturation boost,
+ * Liquid-glass material: samples the pre-blurred wallpaper with edge refraction,
  * tint, a darkened outer rim (iOS 27) and light-dependent specular highlights.
  * Cost per pixel: one bilinear texture fetch + a handful of ALU ops.
  */
@@ -297,7 +297,8 @@ fun Modifier.glass(
                 shader.setFloatUniform("uSpec", spec)
                 shader.setFloatUniform("uDark", 0.35f)
                 shader.setFloatUniform("uDensity", density)
-                shader.setFloatUniform("uSat", if (kind == GlassKind.Thick) 1.15f else 1.3f)
+                // no saturation boost: glass should show the wallpaper's own colours, not punchier ones
+                shader.setFloatUniform("uSat", 1f)
                 // fill the exact outline (a convex path fill is cheap on the GPU, unlike a clip to it)
                 if (outline != null) drawPath(outline, brush, alpha = a) else drawRect(brush, alpha = a)
             }
